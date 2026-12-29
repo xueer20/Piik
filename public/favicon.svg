@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128" fill="none">
+  <style>
+    .mascot{stroke:#245ed6}
+    .eye{fill:#245ed6}
+    @media(prefers-color-scheme:dark){.mascot{stroke:#90b6ff}.eye{fill:#90b6ff}}
+    /* Chrome rasterizes a favicon once at 32 px and scales it down for smaller tabs. */
+    @media(max-width:32px){.mascot{stroke-width:11.6}.eye{r:10.6px}.sparkle{display:none}}
+  </style>
+  <g class="mascot" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M40 7 64 26.5 88 7"/>
+    <path d="M35 121 44 108.5M93 121 84 108.5"/>
+    <rect x="8" y="27" width="112" height="81" rx="23"/>
+    <path d="M75.5 73C82 64.2 91.5 64.2 98 73"/>
+  </g>
+  <circle class="eye" cx="43.5" cy="69.5" r="8.6"/>
+  <path class="sparkle" d="M113 3Q115.2 10.2 122.4 12.4Q115.2 14.6 113 21.8Q110.8 14.6 103.6 12.4Q110.8 10.2 113 3Z" fill="#f4c14d"/>
+</svg>

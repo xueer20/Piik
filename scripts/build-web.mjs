@@ -1,0 +1,103 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
+import { writeChannelWebLicenseNotices } from './package-licenses.mjs';
+import { buildVersion } from './release-version.mjs';
+import { recordChannelWeb, verifyChannelWeb } from './channel-web-artifact.mjs';
+import { writeExternalShell } from './build-external-shell.mjs';
+import { assertCleanRevision } from './build-workspace.mjs';
+
+export function verifyCheckoutWeb(root, directory) {
+  const revision = assertCleanRevision(root);
+  return verifyChannelWeb(directory, { version: buildVersion(root, revision), revision });
+}
+
+/** Writes build/channel-web/asset-integrity.json with SHA-384 SRI digests for hashed /assets/* files. */
+export function writeAssetIntegrity(output, version) {
+  const html = readFileSync(join(output, 'index.html'), 'utf8');
+  const scriptTags = [...html.matchAll(/<script\b[^>]*>/gi)].map(match => match[0]);
+  const linkTags = [...html.matchAll(/<link\b[^>]*>/gi)].map(match => match[0]);
+  const attr = (tag, name) => tag.match(new RegExp(`\\b${name}=["']([^"']+)["']`, 'i'))?.[1];
+  const entryScript = scriptTags
+    .map(tag => attr(tag, 'src'))
+    .find(src => src && /^\/assets\/[^/]+\.js$/.test(src));
+  const entryStyle = linkTags
+    .filter(tag => attr(tag, 'rel')?.toLowerCase() === 'stylesheet')
+    .map(tag => attr(tag, 'href'))
+    .find(href => href && /^\/assets\/[^/]+\.css$/.test(href));
+  if (!entryScript || !entryStyle) throw new Error('Built index.html is missing entry script or stylesheet');
+  const preloads = linkTags
+    .filter(tag => attr(tag, 'rel')?.toLowerCase() === 'modulepreload')
+    .map(tag => attr(tag, 'href'))
+    .filter(href => Boolean(href && /^\/assets\/[^/]+\.js$/.test(href)));
+  /** @type {Record<string, string>} */
+  const integrity = {};
+  /** @type {Record<string, number>} */
+  const wasmSizes = {};
+  const assetsDir = join(output, 'assets');
+  const entries = readdirSync(assetsDir, { withFileTypes: true })
+    .filter(entry => entry.isFile() && /\.(js|css|wasm)$/.test(entry.name))
+    .sort((a, b) => a.name.localeCompare(b.name, 'en'));
+  for (const entry of entries) {
+    const bytes = readFileSync(join(assetsDir, entry.name));
+    const digest = createHash('sha384').update(bytes).digest('base64');
+    const assetPath = `/assets/${entry.name}`;
+    integrity[assetPath] = `sha384-${digest}`;
+    if (entry.name.endsWith('.wasm')) wasmSizes[assetPath] = bytes.length;
+  }
+  if (!integrity[entryScript] || !integrity[entryStyle]) {
+    throw new Error('Built asset-integrity.json is missing entry SRI hashes');
+  }
+  const manifest = { version, entryScript, entryStyle, preloads, integrity, wasmSizes };
+  writeFileSync(join(output, 'asset-integrity.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  return manifest;
+}
+
+/** @param {string} root @param {{ version: string; revision: string; cargoTarget?: string }} options */
+export function buildWeb(root, { version, revision, cargoTarget }) {
+  const output = join(root, 'build', 'channel-web');
+  rmSync(`${output}.build.json`, { force: true });
+  let reusable = false;
+  if (/^[a-f0-9]{40}$/.test(revision)) {
+    try { assertCleanRevision(root, revision); reusable = true; } catch {}
+  }
+  const env = { ...process.env, RUSTUP_TOOLCHAIN: '1.91.0',
+    PIIK_BUILD_VERSION: version, PIIK_BUILD_REVISION: revision,
+    VITE_PIIK_REVISION: revision,
+    ...(cargoTarget ? { CARGO_TARGET_DIR: cargoTarget } : {}) };
+  writeChannelWebLicenseNotices(root, join(root, 'public', 'third-party-licenses.txt'));
+  for (const args of [
+    [join(root, 'crates', 'browser', 'build.mjs')],
+    [join(root, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'],
+    [join(root, 'site', 'docs', 'build.mjs'), join(output, 'docs')],
+  ]) {
+    const result = spawnSync(process.execPath, args, { cwd: root, env, stdio: 'inherit', windowsHide: true });
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error(`Shared frontend build failed with exit code ${result.status}`);
+  }
+  const manifest = writeAssetIntegrity(output, version);
+  for (const entry of readdirSync(output, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !/\.(js|css|wasm)$/.test(entry.name)) continue;
+    const path = join(entry.parentPath, entry.name);
+    const bytes = readFileSync(path);
+    writeFileSync(`${path}.br`, brotliCompressSync(bytes, {
+      params: { [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY },
+    }));
+    writeFileSync(`${path}.gz`, gzipSync(bytes, { level: 9 }));
+  }
+  writeExternalShell(output, manifest);
+  if (reusable) {
+    try { assertCleanRevision(root, revision); } catch { reusable = false; }
+  }
+  if (reusable) recordChannelWeb(output, { version, revision });
+  return output;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', windowsHide: true }).trim();
+  buildWeb(root, { version: buildVersion(root, revision), revision });
+}

@@ -1,0 +1,782 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="Your own online living room — free, open-source screen sharing, room voice, chat, watch-together &amp; co-play in a browser."
+    />
+    <meta name="theme-color" content="#f3f5f8" />
+    <title>Piik — Your own online living room for voice &amp; screen sharing</title>
+    <link rel="canonical" href="https://piik.tv/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Piik" />
+    <meta property="og:title" content="Piik — Your own online living room for voice &amp; screen sharing" />
+    <meta
+      property="og:description"
+      content="Your own online living room — free, open-source screen sharing, room voice, chat, watch-together &amp; co-play in a browser."
+    />
+    <meta property="og:url" content="https://piik.tv/" />
+    <meta property="og:image" content="https://piik.tv/assets/og-card.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Piik — Share the good stuff. A room owner shares an RPG while three friends watch from the sofa."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Piik — Your own online living room for voice &amp; screen sharing" />
+    <meta
+      name="twitter:description"
+      content="Your own online living room — free, open-source screen sharing, room voice, chat, watch-together &amp; co-play in a browser."
+    />
+    <meta name="twitter:image" content="https://piik.tv/assets/og-card.png" />
+    <!-- With 32x32 declared, Chrome prefers the SVG, which follows the dark scheme; without sizes, or with 16x16 listed, it keeps this light-only ICO. -->
+    <link rel="icon" href="./favicon.ico" sizes="32x32" />
+    <link rel="icon" href="./assets/favicon.png" type="image/png" sizes="96x96" />
+    <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml" sizes="any" />
+    <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png" sizes="180x180" />
+    <script>
+      (() => {
+        let theme = new URLSearchParams(location.search).get('theme');
+        if (theme !== 'system' && theme !== 'light' && theme !== 'dark') {
+          try { theme = localStorage.getItem('piik:ui-theme'); } catch {}
+        }
+        const dark = theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        const meta = dark && document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.content = '#242a34';
+      })();
+    </script>
+    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./assets/brand.css" />
+    <script type="module" src="./main.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main"><span lang="en">Skip to content</span><span lang="zh-CN">跳到正文</span></a>
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="tv-mark" viewBox="0 0 32 32">
+        <g fill="none" stroke="currentColor" stroke-width="2.45" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10.4 3.6 16 7.8 21.6 3.6" />
+          <rect x="3.6" y="7.8" width="24.8" height="18.2" rx="5.4" />
+          <circle cx="11.4" cy="17.5" r="1.85" fill="currentColor" stroke="none" />
+          <path d="M18.4 17.9c1.3-1.85 3.5-1.85 4.8 0M9.8 29.2 12 26m10.2 3.2L20 26" />
+        </g>
+      </symbol>
+      <symbol id="download-mark" viewBox="0 0 24 24">
+        <path
+          d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </symbol>
+    </svg>
+
+    <header class="site-header wrap">
+      <a class="identity" href="#" aria-label="Piik" data-brand>Piik<span class="identity-dot">.</span></a>
+      <nav aria-label="Main">
+        <a href="#start"><span lang="en">Get started</span><span lang="zh-CN">使用教程</span></a>
+        <a href="#demo"><span lang="en">Use online</span><span lang="zh-CN">在线使用</span></a>
+        <a href="#faq"><span lang="en">FAQ</span><span lang="zh-CN">常见问题</span></a>
+        <a href="#download"><span lang="en">Download</span><span lang="zh-CN">下载</span></a>
+        <a href="./docs/?lang=en" data-doc-page=""><span lang="en">Docs</span><span lang="zh-CN">文档</span></a>
+      </nav>
+      <div class="preferences" hidden>
+        <span id="language" class="lr-lang" role="group" aria-label="Language">
+          <button type="button" data-language="zh-CN" lang="zh-CN" aria-label="简体中文" aria-pressed="false">中</button>
+          <button type="button" data-language="en" lang="en" aria-label="English" aria-pressed="true" class="is-selected">EN</button>
+        </span>
+        <button id="theme" class="lr-btn is-compact lr-theme-toggle" type="button"></button>
+        <template id="theme-light"></template>
+        <template id="theme-dark"></template>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero wrap" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="eyebrow">
+            <span class="status-dot" aria-hidden="true"></span><span lang="en">Your own online living room</span
+            ><span lang="zh-CN">属于你的线上客厅</span>
+          </p>
+          <h1 id="hero-title">
+            <span lang="en">Share the<br /><span class="highlight">good stuff.</span></span
+            ><span lang="zh-CN">来，看点<br /><span class="highlight">好康的</span>。</span>
+          </h1>
+          <p class="hero-description">
+            <span lang="en">A great play. A movie night. Photos from your trip.<br />Free, open-source, self-hosted screen sharing, room voice &amp; co-play.</span
+            ><span lang="zh-CN">游戏高光、周末电影、旅行照片。<br />免费开源、可自托管的屏幕共享、房间语音与多人同乐。</span>
+          </p>
+          <div class="hero-actions">
+            <a class="lr-btn is-primary button" href="#download"
+              ><span lang="en">Download Piik App</span><span lang="zh-CN">下载 Piik App</span
+              ><svg aria-hidden="true"><use href="#download-mark" /></svg></a
+            ><a class="text-link" href="https://demo.piik.tv" target="_blank" rel="noopener noreferrer"
+              ><span lang="en">Use Piik online</span><span lang="zh-CN">直接使用在线版</span
+              ><span aria-hidden="true"> ↗</span></a
+            >
+          </div>
+          <p class="hero-note">
+            <span lang="en">Watch screens, talk, chat, and play together in persistent rooms. No accounts, no installs — send a link, join in any browser.</span
+            ><span lang="zh-CN">看画面、开麦聊、一起玩，常驻房间随时回来。免注册、免安装，发个链接，浏览器点开即进。</span>
+          </p>
+          <div class="film-actions">
+            <a class="film-link" href="./film/" data-film-link>
+              <span class="film-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 6 9 6-9 6Z" fill="currentColor" /></svg></span>
+              <span lang="en">A little film about Piik</span><span lang="zh-CN">用一支短片，认识 Piik</span>
+              <span class="film-length">41s</span>
+            </a>
+          </div>
+        </div>
+        <div class="hero-scene">
+          <img
+            class="living-room"
+            src="./assets/living-room.svg#still"
+            width="900"
+            height="590"
+            fetchpriority="high"
+            alt="A room owner with a small gold crown shares an RPG, a drawing, travel photos and an animated film. Three friends watch from the sofa."
+          />
+          <div class="scene-caption">
+            <span class="caption-line"></span>
+            <p id="welcome-line"><span lang="en">“Your seat is right here.”</span><span lang="zh-CN">“沙发给你留着呢。”</span></p>
+          </div>
+        </div>
+      </section>
+
+      <details class="film-preview wrap" id="film-preview" hidden>
+        <summary><span lang="en">A little film about Piik</span><span lang="zh-CN">用一支短片，认识 Piik</span><span class="film-collapse"><span lang="en">Close</span><span lang="zh-CN">收起</span> ×</span></summary>
+        <iframe id="website-film" title="Piik introduction" allow="fullscreen" allowfullscreen></iframe>
+      </details>
+
+      <section class="how-section" id="how" aria-labelledby="how-title">
+        <div class="wrap">
+          <div class="section-heading">
+            <p class="eyebrow"><span lang="en">How it works</span><span lang="zh-CN">分享只需三步</span></p>
+            <h2 id="how-title">
+              <span lang="en"
+                ><span class="phrase">Pick a screen.</span> <span class="phrase">Send a link.</span>
+                <span class="phrase">Watch together.</span></span
+              ><span lang="zh-CN"><span class="phrase">选好画面，</span><span class="phrase">发个邀请，</span><span class="phrase">沙发上见。</span></span>
+            </h2>
+          </div>
+          <ol class="steps">
+            <li>
+              <button class="step-art" type="button" disabled>
+                <span class="sr-only"
+                  ><span lang="en">Replay: choosing a screen</span><span lang="zh-CN">重播：选择分享画面</span></span
+                ><svg viewBox="0 0 250 136" aria-hidden="true">
+                  <g fill="none" stroke="var(--drawing)" stroke-width="3" stroke-linejoin="round">
+                    <rect x="47" y="17" width="141" height="90" rx="12" fill="var(--art-mint)" />
+                    <path d="M105 108v14m-20 0h65" />
+                    <g class="chosen-window">
+                      <rect x="64" y="31" width="64" height="57" rx="7" fill="var(--art-paper)" />
+                      <path d="m79 76 12-15 9 7 12-19" />
+                    </g>
+                    <rect x="137" y="31" width="34" height="23" rx="5" fill="var(--art-blue)" />
+                    <rect x="137" y="64" width="34" height="24" rx="5" fill="var(--art-yellow)" />
+                    <g class="screen-cursor">
+                      <path d="m172 82 3 33 9-8 8 13 9-5-8-13 11-2Z" fill="var(--art-orange)" />
+                    </g>
+                  </g>
+                  <path
+                    d="m33 35-8-4m12-8-4-8m169 22 9-5"
+                    stroke="var(--drawing)"
+                    stroke-width="3"
+                    stroke-linecap="round"
+                  /></svg
+                ><span class="art-replay" aria-hidden="true">↻</span>
+              </button>
+              <p class="step-number">01 <span aria-hidden="true">/</span></p>
+              <h3><span lang="en">Choose what to share.</span><span lang="zh-CN">选好画面。</span></h3>
+              <p>
+                <span lang="en">A whole screen, one window, a webpage video or OBS.<br />Several friends can share in the same room.</span
+                ><span lang="zh-CN">整个屏幕、单个窗口、网页视频或 OBS。<br />同一房间里，多位朋友也能同时分享。</span>
+              </p>
+            </li>
+            <li>
+              <button class="step-art" type="button" disabled>
+                <span class="sr-only"
+                  ><span lang="en">Replay: sending an invitation</span
+                  ><span lang="zh-CN">重播：发出邀请链接</span></span
+                ><svg viewBox="0 0 250 136" aria-hidden="true">
+                  <g stroke="var(--drawing)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                    <g class="invite-note">
+                      <rect
+                        x="44"
+                        y="31"
+                        width="143"
+                        height="73"
+                        rx="16"
+                        fill="var(--art-paper)"
+                        transform="rotate(-5 115 67)"
+                      />
+                      <path
+                        d="m80 77-6-6a13 13 0 0 1 0-18l10-10a13 13 0 0 1 18 0l6 6m-10 8 6 6a13 13 0 0 1 0 18L94 91a13 13 0 0 1-18 0l-6-6m11-10 16-16"
+                        fill="none"
+                      />
+                      <path d="M125 58h38m-38 15h24" />
+                    </g>
+                    <circle cx="191" cy="96" r="25" fill="var(--art-blue)" />
+                    <g class="invite-plane">
+                      <path d="m174 94 34-12-12 33-7-14Z" fill="var(--art-paper)" />
+                      <path d="m189 101 8-9" />
+                    </g>
+                    <path class="invite-spark" d="M190 24v10m-5-5h10M33 93v8m-4-4h8" />
+                  </g></svg
+                ><span class="art-replay" aria-hidden="true">↻</span>
+              </button>
+              <p class="step-number">02 <span aria-hidden="true">/</span></p>
+              <h3><span lang="en">Send a link.</span><span lang="zh-CN">发个邀请。</span></h3>
+              <p>
+                <span lang="en">Drop the room link in your group chat.<br />Your friends open it in a browser.</span
+                ><span lang="zh-CN">把房间链接发给朋友。<br />对方用浏览器打开，就能加入。</span>
+              </p>
+            </li>
+            <li>
+              <button class="step-art" type="button" disabled>
+                <span class="sr-only"
+                  ><span lang="en">Replay: friends joining the sofa</span
+                  ><span lang="zh-CN">重播：朋友坐上沙发</span></span
+                ><svg viewBox="0 0 250 136" aria-hidden="true">
+                  <g stroke="var(--drawing)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M55 112v9m139-9v9" />
+                    <rect x="46" y="63" width="157" height="50" rx="17" fill="var(--couch)" stroke="none" />
+                    <g class="sofa-friend">
+                      <g fill="var(--art-blue)" stroke="none">
+                        <circle cx="99" cy="39" r="12" />
+                        <path d="M78 88c0-19.5 7.5-30 21-30s21 10.5 21 30q0 4.5-4.5 4.5h-33Q78 92.5 78 88Z" />
+                      </g>
+                      <path d="M95 39v1m8-1v1" />
+                    </g>
+                    <g class="sofa-friend">
+                      <g fill="var(--art-pink)" stroke="none">
+                        <circle cx="150" cy="37" r="12" />
+                        <path d="M129 88c0-19.5 7.5-30 21-30s21 10.5 21 30q0 4.5-4.5 4.5h-33Q129 92.5 129 88Z" />
+                      </g>
+                      <path d="M146 37v1m8-1v1" />
+                    </g>
+                    <path d="M125 99v10M46 73h18a10 10 0 0 1 10 10v26m129-36h-18a10 10 0 0 0-10 10v26" fill="none" stroke="var(--couch-dark)" />
+                    <g class="sofa-spark"><path d="m185 20 3 8 8 3-8 3-3 8-3-8-8-3 8-3Z" fill="var(--art-yellow)" /></g>
+                  </g></svg
+                ><span class="art-replay" aria-hidden="true">↻</span>
+              </button>
+              <p class="step-number">03 <span aria-hidden="true">/</span></p>
+              <h3><span lang="en">Watch together.</span><span lang="zh-CN">沙发上见。</span></h3>
+              <p>
+                <span lang="en">Watch, chat, share files and send reactions.<br />Join room voice or play together with remote control.</span
+                ><span lang="zh-CN">边看边聊、传文件、发表情。<br />随时加入房间语音，也能开启远程控制一起玩。</span>
+              </p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="start-section wrap" id="start" aria-labelledby="start-title">
+        <div class="section-heading">
+          <p class="eyebrow"><span lang="en">Quick start</span><span lang="zh-CN">使用教程</span></p>
+          <h2 id="start-title">
+            <span lang="en">Start your first room.</span><span lang="zh-CN">开始第一次分享。</span>
+          </h2>
+          <p>
+            <span lang="en"
+              >Try <a href="https://demo.piik.tv">Piik online</a> in your browser, or download Piik App to host your own channel.</span
+            ><span lang="zh-CN"
+              >可以直接在浏览器体验<a href="https://demo.piik.tv">在线版</a>，或下载 Piik App 托管自己的频道。</span
+            >
+          </p>
+        </div>
+        <nav class="guide-links" aria-label="Guides">
+          <a href="#demo"><span lang="en">Use online</span><span lang="zh-CN">在线版</span></a
+          ><a href="#guide-app"><span lang="en">Piik App</span><span lang="zh-CN">Piik App</span></a
+          ><a href="#guide-web"><span lang="en">Existing channel</span><span lang="zh-CN">已有频道</span></a
+          ><a href="#watch"><span lang="en">Join a room</span><span lang="zh-CN">加入房间</span></a>
+        </nav>
+        <div class="guides">
+          <details class="guide" id="demo" open>
+            <summary>
+              <span class="guide-number">01</span
+              ><span class="guide-heading"
+                ><span lang="en">Share online</span><span lang="zh-CN">直接在线分享</span
+                ><small
+                  ><span lang="en">Open in your browser and start sharing</span
+                  ><span lang="zh-CN">打开浏览器就能建房分享</span></small
+                ></span
+              >
+            </summary>
+            <div class="guide-body">
+              <ol class="guide-steps">
+                <li>
+                  <span lang="en">Open <a href="https://demo.piik.tv">demo.piik.tv</a> in a computer or phone browser and create a room.</span
+                  ><span lang="zh-CN">用电脑或手机浏览器打开 <a href="https://demo.piik.tv">demo.piik.tv</a> 并创建一间房间。</span>
+                </li>
+                <li>
+                  <span lang="en">Share a screen, window, webpage video or camera, then copy the room link.</span
+                  ><span lang="zh-CN">选好要分享的屏幕、窗口、网页视频或摄像头，再复制房间链接。</span>
+                </li>
+                <li>
+                  <span lang="en">Send the link to friends so they can watch, chat and talk right in their browser.</span
+                  ><span lang="zh-CN">把链接发给朋友，对方在浏览器打开即可一起观看、聊天和语音。</span>
+                </li>
+              </ol>
+              <div class="guide-actions">
+                <a class="lr-btn button" href="https://demo.piik.tv"
+                  ><span lang="en">Use Piik online</span><span lang="zh-CN">直接在线使用</span
+                  ><span aria-hidden="true"> ↗</span></a
+                >
+                <a class="text-link" href="./docs/getting-started.html?lang=en#share-from-an-existing-site" lang="en">Full guide<span aria-hidden="true"> ↗</span></a>
+                <a class="text-link" href="./docs/zh/getting-started.html#share-from-an-existing-site" lang="zh-CN">完整教程<span aria-hidden="true"> ↗</span></a>
+              </div>
+            </div>
+          </details>
+          <details class="guide" id="guide-app">
+            <summary>
+              <span class="guide-number">02</span
+              ><span class="guide-heading"
+                ><span lang="en">Share with Piik App</span><span lang="zh-CN">用 Piik App 分享</span
+                ><small
+                  ><span lang="en">Host your own channel with native capture and remote control</span
+                  ><span lang="zh-CN">在本机托管频道，支持原生采集与远程控制</span></small
+                ></span
+              >
+            </summary>
+            <div class="guide-body">
+              <ol class="guide-steps">
+                <li>
+                  <span lang="en"><a href="#download">Download Piik App</a> for your device and start your channel.</span
+                  ><span lang="zh-CN"><a href="#download">下载对应系统的 Piik App</a> 并启动本机频道。</span>
+                </li>
+                <li>
+                  <span lang="en">Create a room and share a window, screen, camera or OBS source with sound if needed.</span
+                  ><span lang="zh-CN">创建房间后选择程序窗口、屏幕、摄像头或 OBS 开始分享，按需开启声音。</span>
+                </li>
+                <li>
+                  <span lang="en">Send friends the room link or QR code, and keep Piik App running.</span
+                  ><span lang="zh-CN">把房间链接或二维码发给朋友，使用期间保持 App 运行。</span>
+                </li>
+              </ol>
+              <div class="guide-actions">
+                <a class="text-link" href="./docs/getting-started.html?lang=en#share-with-piik-app" lang="en">Full guide<span aria-hidden="true"> ↗</span></a>
+                <a class="text-link" href="./docs/zh/getting-started.html#share-with-piik-app" lang="zh-CN">完整教程<span aria-hidden="true"> ↗</span></a>
+                <a class="text-link" href="#download"><span lang="en">Download Piik App</span><span lang="zh-CN">下载 Piik App</span><span aria-hidden="true"> ↓</span></a>
+              </div>
+            </div>
+          </details>
+          <details class="guide" id="guide-web">
+            <summary>
+              <span class="guide-number">03</span
+              ><span class="guide-heading"
+                ><span lang="en">Use your group’s Piik channel</span><span lang="zh-CN">使用已有的 Piik 频道</span
+                ><small
+                  ><span lang="en">Open in a browser, or connect your App for native capture</span
+                  ><span lang="zh-CN">浏览器直接用，也能连上本机 App 开启原生采集</span></small
+                ></span
+              >
+            </summary>
+            <div class="guide-body">
+              <ol class="guide-steps">
+                <li>
+                  <span lang="en">Open your group’s channel in a browser and enter or create a room.</span
+                  ><span lang="zh-CN">在浏览器打开你们常用的频道地址，进入或新建一间房间。</span>
+                </li>
+                <li>
+                  <span lang="en">Keep Piik App running and approve the channel if you want native capture or remote control.</span
+                  ><span lang="zh-CN">如需原生采集或远程控制，保持 Piik App 运行并授权当前频道即可。</span>
+                </li>
+                <li>
+                  <span lang="en">Start sharing your screen or window, then send the room link to friends.</span
+                  ><span lang="zh-CN">选好要分享的画面，再把房间链接发给朋友。</span>
+                </li>
+              </ol>
+              <div class="guide-actions">
+                <a class="text-link" href="./docs/getting-started.html?lang=en#use-app-with-an-existing-site" lang="en">Full guide<span aria-hidden="true"> ↗</span></a>
+                <a class="text-link" href="./docs/zh/getting-started.html#use-app-with-an-existing-site" lang="zh-CN">完整教程<span aria-hidden="true"> ↗</span></a>
+                <a class="text-link" href="#docs"><span lang="en">Host a channel of your own</span><span lang="zh-CN">部署自己的频道</span><span aria-hidden="true"> ↓</span></a>
+              </div>
+            </div>
+          </details>
+        </div>
+        <article class="watch-guide" id="watch" aria-labelledby="watch-title">
+          <svg class="lr-brand-mark" aria-hidden="true"><use href="#tv-mark" /></svg>
+          <div>
+            <h3 id="watch-title">
+              <span lang="en">Here to join a friend’s room?</span><span lang="zh-CN">受邀加入朋友的房间？</span>
+            </h3>
+            <ol>
+              <li>
+                <span lang="en">Open your friend’s room link in any browser—no installation needed.</span
+                ><span lang="zh-CN">用手机或电脑浏览器打开朋友的房间链接，无需安装。</span>
+              </li>
+              <li>
+                <span lang="en">Choose any shared picture to start watching.</span
+                ><span lang="zh-CN">选择想看的画面即可开始观看。</span>
+              </li>
+              <li>
+                <span lang="en">Chat, join voice to talk, or adjust volume and fullscreen on the picture.</span
+                ><span lang="zh-CN">随时在房间里聊天、加入语音，或在画面上调整音量和全屏。</span>
+              </li>
+            </ol>
+            <p>
+              <span lang="en">Got a room code? Open the room’s channel and enter the code on its home page.</span
+              ><span lang="zh-CN">收到的是房间码？打开房间所在的频道，在首页输入房间码。</span>
+            </p>
+          </div>
+        </article>
+      </section>
+
+      <section class="faq-section wrap" id="faq" aria-labelledby="faq-title">
+        <div class="faq-intro">
+          <p class="eyebrow"><span lang="en">FAQ</span><span lang="zh-CN">常见问题</span></p>
+          <h2 id="faq-title">
+            <span lang="en">Good to know.</span><span lang="zh-CN">你可能<br />还想知道。</span>
+          </h2>
+          <svg class="faq-tv lr-brand-mark" aria-hidden="true"><use href="#tv-mark" /></svg>
+        </div>
+        <div class="questions">
+          <details>
+            <summary>
+              <span lang="en">Which platforms are supported?</span><span lang="zh-CN">目前支持哪些平台？</span>
+            </summary>
+            <p>
+              <span lang="en"
+                >Piik App runs on Windows, macOS, Linux and Android. Friends watching only need a modern browser on a phone or computer, with nothing to install.</span
+              ><span lang="zh-CN"
+                >Piik App 支持 Windows、macOS、Linux 和 Android。观看方只需用手机或电脑浏览器打开链接即可，不用装软件。</span
+              >
+            </p>
+          </details>
+          <details>
+            <summary><span lang="en">Do I need my own server?</span><span lang="zh-CN">需要自己搭服务器吗？</span></summary>
+            <p>
+              <span lang="en">No. Use <a href="#demo">Piik online</a> or host directly from Piik App on your computer; you only need <a href="#docs">self-hosting</a> if you want a 24/7 channel on your own domain.</span>
+              <span lang="zh-CN">不需要。可以直接用<a href="#demo">在线版</a>，或用 Piik App 在本机建房开播；只有想用自己的域名 24 小时常驻在线时，才需要<a href="#docs">部署服务端</a>。</span>
+            </p>
+          </details>
+          <details>
+            <summary>
+              <span lang="en">Can we watch from different places?</span><span lang="zh-CN">不在同一个地方，也能一起看吗？</span>
+            </summary>
+            <p>
+              <span lang="en"
+                >Yes. Friends anywhere can join with the room link. Video goes directly between devices, and a self-hosted server can relay it on restrictive networks.</span
+              ><span lang="zh-CN"
+                >可以。朋友在哪儿都能用房间链接加入，画面在设备之间直接传输；网络受限时，自建服务端还能帮忙转发。</span
+              >
+            </p>
+          </details>
+          <details>
+            <summary>
+              <span lang="en">How many friends can join?</span><span lang="zh-CN">最多能叫多少朋友？</span>
+            </summary>
+            <p>
+              <span lang="en"
+                >There is no fixed viewer limit—several friends can share at once, and participants share forwarding load automatically. Practical room size depends on everyone’s upload bandwidth and devices.</span
+              ><span lang="zh-CN"
+                >不设固定人数上限，多人可以同时在房间里分享，参与者也会自动分担转发流量。实际可容纳人数主要取决于大家的上传带宽和设备性能。</span
+              >
+            </p>
+          </details>
+          <details id="faq-coplay">
+            <summary>
+              <span lang="en">Can friends take control or play together?</span><span lang="zh-CN">朋友能接手操作，或者一起玩吗？</span>
+            </summary>
+            <p>
+              <span lang="en"
+                >Yes. When sharing from a desktop Piik App, you can approve friends to control your screen or join local co-play with gamepads. <a href="./docs/remote-control.html?lang=en">Co-play guide ↗</a></span
+              ><span lang="zh-CN"
+                >可以。用桌面版 Piik App 分享时，经你同意后朋友就能接手操作，或连上手柄一起玩本地联机游戏。<a href="./docs/zh/remote-control.html">远程同乐说明 ↗</a></span
+              >
+            </p>
+          </details>
+          <details>
+            <summary>
+              <span lang="en">Can I share sound too?</span><span lang="zh-CN">声音也能一起分享吗？</span>
+            </summary>
+            <p>
+              <span lang="en"
+                >Yes. You can share system or app audio along with your screen, and anyone in the room can join voice to talk together at any time.</span
+              ><span lang="zh-CN"
+                >可以。分享画面时可以带上系统或应用声音，房间里也随时可以开麦聊天。</span
+              >
+            </p>
+          </details>
+          <p class="faq-more">
+            <span lang="en">Running into trouble? <a class="text-link" href="./docs/troubleshooting.html?lang=en#common-problems">Visit the help center<span aria-hidden="true"> ↗</span></a></span>
+            <span lang="zh-CN">遇到问题？<a class="text-link" href="./docs/zh/troubleshooting.html#common-problems">看帮助中心<span aria-hidden="true"> ↗</span></a></span>
+          </p>
+        </div>
+      </section>
+
+      <section class="download-section wrap" id="download" aria-labelledby="download-title">
+        <div class="section-heading">
+          <p class="eyebrow"><span lang="en">Download</span><span lang="zh-CN">下载</span></p>
+          <h2 id="download-title"><span lang="en">Get Piik App.</span><span lang="zh-CN">下载 Piik App。</span></h2>
+          <p>
+            <span lang="en"
+              >Host your own channel, or link an existing one for native capture and remote control.</span
+            ><span lang="zh-CN">在本机托管频道，或关联已有频道开启原生采集与远程控制。</span>
+          </p>
+          <a class="download-headline" id="download-headline" hidden href="https://github.com/TNTcraftHIM/Piik/releases/latest">
+            <span lang="en"><strong></strong><span></span></span><span lang="zh-CN"><strong></strong><span></span></span>
+          </a>
+          <details class="release-history" id="releases">
+            <summary>
+              <span id="download-release" hidden>
+                <span><span lang="en">Latest </span><span lang="zh-CN">最新版本 </span><b></b></span>
+                <time></time>
+              </span>
+              <span class="release-toggle"><span lang="en">Version history</span><span lang="zh-CN">版本记录</span></span>
+            </summary>
+            <div class="release-panel">
+              <div class="release-guidance">
+                <span lang="en">Choose the same major version as your channel. <a href="./docs/getting-started.html?lang=en#upgrading">Check compatibility</a></span>
+                <span lang="zh-CN">选择与频道大版本相同的 App。<a href="./docs/zh/getting-started.html#upgrading">如何查看版本</a></span>
+              </div>
+              <div id="release-list"></div>
+              <div class="release-links">
+                <span role="status">
+                  <span id="release-loading" hidden><span lang="en">Loading releases…</span><span lang="zh-CN">正在读取版本记录…</span></span>
+                  <span id="release-error" hidden><span lang="en">Couldn't load all releases.</span><span lang="zh-CN">未能加载全部版本。</span></span>
+                </span>
+                <div class="release-archives">
+                  <span><span lang="en">All releases</span><span lang="zh-CN">全部版本</span></span>
+                  <a href="https://github.com/TNTcraftHIM/Piik/releases">GitHub<span aria-hidden="true"> ↗</span></a>
+                  <a href="https://atomgit.com/TNTcraftHIM/Piik/releases"><span lang="en">China mirror (AtomGit)</span><span lang="zh-CN">国内镜像（AtomGit）</span><span aria-hidden="true"> ↗</span></a>
+                </div>
+              </div>
+            </div>
+          </details>
+        </div>
+        <section class="download-platforms" aria-labelledby="download-desktop-title">
+          <h3 class="download-group-title" id="download-desktop-title"><span lang="en">Desktop</span><span lang="zh-CN">桌面端</span></h3>
+          <div class="download-cards">
+            <article class="download-card" aria-labelledby="download-windows">
+              <div class="platform-mark" aria-hidden="true">
+                <svg
+                  viewBox="0 0 32 32"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect x="3" y="5" width="26" height="22" rx="3" />
+                  <path d="M3 12h26M12 12v15M7 8.5h.1m3.9 0h.1" />
+                </svg>
+              </div>
+              <h4 id="download-windows">Windows</h4>
+              <p class="download-variant">x64</p>
+              <a
+                class="lr-btn button download-button"
+                href="https://github.com/TNTcraftHIM/Piik/releases/latest/download/piik-app-windows-amd64.zip"
+                ><svg aria-hidden="true"><use href="#download-mark" /></svg><span lang="en">Download (GitHub)</span
+                ><span lang="zh-CN">下载（GitHub）</span></a
+              ><a href="https://atomgit.com/TNTcraftHIM/Piik/releases/download/latest/piik-app-windows-amd64.zip"
+                ><span lang="en">China mirror (AtomGit)</span><span lang="zh-CN">国内镜像下载（AtomGit）</span></a
+              >
+            </article>
+            <article class="download-card" aria-labelledby="download-macos">
+              <div class="platform-mark" aria-hidden="true">
+                <svg
+                  viewBox="0 0 32 32"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M12 12H8a4 4 0 1 1 4-4v16a4 4 0 1 1-4-4h16a4 4 0 1 1-4 4V8a4 4 0 1 1 4 4Z" />
+                </svg>
+              </div>
+              <h4 id="download-macos">macOS</h4>
+              <fieldset class="lr-toggle download-architecture" disabled>
+                <legend class="sr-only"><span lang="en">Mac processor</span><span lang="zh-CN">Mac 芯片</span></legend>
+                <label><input type="radio" name="macos-architecture" value="darwin-arm64" checked /><span><span lang="en">Apple silicon</span><span lang="zh-CN">Apple 芯片</span></span></label>
+                <label><input type="radio" name="macos-architecture" value="darwin-amd64" /><span>Intel</span></label>
+              </fieldset>
+              <a
+                class="lr-btn button download-button"
+                href="https://github.com/TNTcraftHIM/Piik/releases/latest/download/piik-app-darwin-arm64.zip"
+                ><svg aria-hidden="true"><use href="#download-mark" /></svg><span lang="en">Download (GitHub)</span
+                ><span lang="zh-CN">下载（GitHub）</span></a
+              ><a href="https://atomgit.com/TNTcraftHIM/Piik/releases/download/latest/piik-app-darwin-arm64.zip"
+                ><span lang="en">China mirror (AtomGit)</span><span lang="zh-CN">国内镜像下载（AtomGit）</span></a
+              >
+              <p><span lang="en">Native capture requires macOS 13+.</span><span lang="zh-CN">原生采集需 macOS 13 及以上。</span></p>
+            </article>
+            <article class="download-card" aria-labelledby="download-linux">
+              <div class="platform-mark" aria-hidden="true">
+                <svg
+                  viewBox="0 0 32 32"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect x="3" y="5" width="26" height="22" rx="4" />
+                  <path d="m9 12 5 4-5 4m9 0h5" />
+                </svg>
+              </div>
+              <h4 id="download-linux">Linux</h4>
+              <fieldset class="lr-toggle download-architecture" disabled>
+                <legend class="sr-only"><span lang="en">Linux architecture</span><span lang="zh-CN">Linux 架构</span></legend>
+                <label><input type="radio" name="linux-architecture" value="linux-amd64" checked /><span>x64</span></label>
+                <label><input type="radio" name="linux-architecture" value="linux-arm64" /><span>ARM64</span></label>
+              </fieldset>
+              <a
+                class="lr-btn button download-button"
+                href="https://github.com/TNTcraftHIM/Piik/releases/latest/download/piik-app-linux-amd64.zip"
+                ><svg aria-hidden="true"><use href="#download-mark" /></svg><span lang="en">Download (GitHub)</span
+                ><span lang="zh-CN">下载（GitHub）</span></a
+              ><a href="https://atomgit.com/TNTcraftHIM/Piik/releases/download/latest/piik-app-linux-amd64.zip"
+                ><span lang="en">China mirror (AtomGit)</span><span lang="zh-CN">国内镜像下载（AtomGit）</span></a
+              >
+            </article>
+          </div>
+        </section>
+        <section class="download-platforms" aria-labelledby="download-mobile-title">
+          <h3 class="download-group-title" id="download-mobile-title"><span lang="en">Mobile</span><span lang="zh-CN">移动端</span></h3>
+          <div class="download-cards download-cards--mobile">
+            <article class="download-card" aria-labelledby="download-android">
+              <div class="platform-mark" aria-hidden="true">
+                <svg
+                  viewBox="0 0 32 32"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M4 24a12 12 0 0 1 24 0ZM9 13 6 8m17 5 3-5" />
+                  <circle cx="11" cy="20" r="1.3" fill="currentColor" stroke="none" />
+                  <circle cx="21" cy="20" r="1.3" fill="currentColor" stroke="none" />
+                </svg>
+              </div>
+              <h4 id="download-android">Android</h4>
+              <p class="download-variant">ARM64 / x64</p>
+              <a class="lr-btn button download-button" href="https://github.com/TNTcraftHIM/Piik/releases/latest/download/piik-app-android-universal.apk"
+                ><svg aria-hidden="true"><use href="#download-mark" /></svg><span lang="en">Download (GitHub)</span><span lang="zh-CN">下载（GitHub）</span></a
+              ><a href="https://atomgit.com/TNTcraftHIM/Piik/releases/download/latest/piik-app-android-universal.apk"
+                ><span lang="en">China mirror (AtomGit)</span><span lang="zh-CN">国内镜像下载（AtomGit）</span></a>
+              <p class="download-note"><span lang="en">Android 10 or later.</span><span lang="zh-CN">Android 10 及以上。</span></p>
+            </article>
+            <article class="download-card download-card--browser" aria-labelledby="download-ios">
+              <div class="platform-mark" aria-hidden="true">
+                <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="8.5" y="3.5" width="15" height="25" rx="3.2" />
+                  <path d="M14 6.8h4M14.5 25h3" />
+                </svg>
+              </div>
+              <h4 id="download-ios">iOS</h4>
+              <p class="download-variant">iPhone / iPad</p>
+              <a class="lr-btn button download-button" href="https://demo.piik.tv"
+                ><span lang="en">Use online</span><span lang="zh-CN">使用在线版</span><span aria-hidden="true">↗</span></a>
+              <p class="download-note"><span lang="en">Use Piik in your browser. No installation needed.</span><span lang="zh-CN">无需安装，在浏览器中直接使用。</span></p>
+            </article>
+          </div>
+        </section>
+        <div class="download-help">
+          <a class="lr-btn button" href="https://github.com/TNTcraftHIM/Piik"><span lang="en">View on GitHub</span><span lang="zh-CN">GitHub 项目</span><span aria-hidden="true"> ↗</span></a>
+          <p><span lang="en">Found a problem? <a href="https://github.com/TNTcraftHIM/Piik/issues">Let us know</a>.</span><span lang="zh-CN">遇到问题？欢迎<a href="https://github.com/TNTcraftHIM/Piik/issues">反馈</a>。</span></p>
+          <p><a href="./docs/code-signing-policy.html?lang=en" data-doc-page="code-signing-policy.html"><span lang="en">Code signing policy</span><span lang="zh-CN">代码签名政策</span></a></p>
+        </div>
+      </section>
+
+      <section class="project-note wrap" id="docs" aria-labelledby="docs-title">
+        <svg class="project-tv lr-brand-mark" aria-hidden="true"><use href="#tv-mark" /></svg>
+        <div class="project-content">
+          <p class="eyebrow">
+            <span lang="en">Advanced self-hosting</span><span lang="zh-CN">自托管进阶</span>
+          </p>
+          <h2 id="docs-title">
+            <span lang="en">A channel of your own.</span><span lang="zh-CN">给朋友们搭个频道。</span>
+          </h2>
+          <p>
+            <span lang="en"
+              >Run your own always-on Piik Server on Windows or Linux, with optional server forwarding and Docker Compose.
+              Windows packages support x64; Linux packages and Docker images support x64 and ARM64.</span
+            ><span lang="zh-CN"
+              >在 Windows 或 Linux 上部署 24 小时在线的 Piik Server，支持可选服务器转发与 Docker Compose。
+              Windows 程序包支持 x64，Linux 程序包和 Docker 镜像支持 x64／ARM64。</span
+            >
+          </p>
+          <a class="docs-index" href="./docs/deployment.html" lang="en">Server deployment<span aria-hidden="true"> ↗</span></a>
+          <a class="docs-index" href="./docs/zh/deployment.html" lang="zh-CN">服务端部署指南<span aria-hidden="true"> ↗</span></a>
+          <ul class="docs-links">
+            <li>
+              <a href="./docs/?lang=en" data-doc-page=""><span lang="en">Documentation</span><span lang="zh-CN">文档中心</span><span aria-hidden="true"> ↗</span></a>
+              <p>
+                <span lang="en">Usage guides, troubleshooting and development</span
+                ><span lang="zh-CN">使用教程、故障排查与开发指南</span>
+              </p>
+            </li>
+            <li>
+              <a href="https://github.com/TNTcraftHIM/Piik/blob/main/crates/server/README.md#run"
+                ><span lang="en">Configuration</span><span lang="zh-CN">配置参考</span
+                ><span aria-hidden="true"> ↗</span></a
+              >
+              <p>
+                <span lang="en">Access control, network ports and storage</span
+                ><span lang="zh-CN">访问控制、网络端口与存储</span>
+              </p>
+            </li>
+          </ul>
+          <p class="docs-note">
+            <span lang="en">Usage and deployment guides are available in English and Chinese; developer references are in English.</span
+            ><span lang="zh-CN">使用与部署教程提供中英文版，开发参考为英文。</span>
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer wrap">
+      <div class="footer-identity">
+        <svg class="lr-brand-mark" aria-hidden="true"><use href="#tv-mark" /></svg
+        ><span>Piik<span class="identity-dot" aria-hidden="true">.</span></span>
+        <p><span lang="en">Share the good stuff.</span><span lang="zh-CN">来，看点好康的。</span></p>
+      </div>
+      <div class="footer-links">
+        <a href="./docs/?lang=en" data-doc-page=""
+          ><span lang="en">Documentation</span><span lang="zh-CN">文档中心</span></a
+        ><a href="./docs/troubleshooting.html?lang=en" data-doc-page="troubleshooting.html"
+          ><span lang="en">Troubleshooting</span><span lang="zh-CN">问题排查</span></a
+        ><a href="https://github.com/TNTcraftHIM/Piik"
+          ><span lang="en">Source on GitHub</span><span lang="zh-CN">GitHub 源码</span
+          ><span aria-hidden="true"> ↗</span></a
+        ><a href="https://github.com/TNTcraftHIM/Piik/blob/main/LICENSE"
+          ><span lang="en">MIT license</span><span lang="zh-CN">MIT 许可证</span></a
+        ><a href="./docs/privacy.html?lang=en" data-doc-page="privacy.html"
+          ><span lang="en">Privacy</span><span lang="zh-CN">隐私说明</span></a
+        ><a href="./docs/code-signing-policy.html?lang=en" data-doc-page="code-signing-policy.html"
+          ><span lang="en">Code signing policy</span><span lang="zh-CN">代码签名政策</span></a
+        ><a href="./assets/platform-notices.txt"
+          ><span lang="en">Icon credits</span><span lang="zh-CN">图标署名</span></a
+        >
+      </div>
+      <details class="display-settings" id="display-settings" hidden>
+        <summary><span lang="en">Display settings</span><span lang="zh-CN">显示设置</span></summary>
+        <label>
+          <input id="reduce-motion" type="checkbox" aria-describedby="display-motion-help" />
+          <span lang="en">Reduce motion</span><span lang="zh-CN">减少动态</span>
+        </label>
+        <p id="display-motion-help">
+          <span lang="en">Keep illustrations still.</span
+          ><span lang="zh-CN">插画保持静止。</span>
+        </p>
+        <p id="display-motion-system" hidden>
+          <span lang="en">Enabled by your system setting.</span><span lang="zh-CN">已跟随系统减少动态。</span>
+        </p>
+      </details>
+      <p class="footer-note">
+        <span lang="en">Free and open source (MIT license). Contributions welcome.</span
+        ><span lang="zh-CN">免费开源（MIT 许可），欢迎参与贡献。</span>
+      </p>
+    </footer>
+  </body>
+</html>
