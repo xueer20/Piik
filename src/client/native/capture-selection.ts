@@ -26,7 +26,7 @@ export function piikAudioTarget(sources: NativeCaptureTarget[]) {
 }
 
 export function audioApplications(sources: NativeCaptureTarget[]): NativeCaptureTarget[] {
-  const applications = new Map(sources.filter(target => target.kind === "window")
+  const applications = new Map<string, NativeCaptureTarget>(sources.filter(target => target.kind === "window")
     .map(target => [audioApplicationKey(target), target]));
   const main = piikAudioTarget(sources);
   if (main) applications.set(audioApplicationKey(main), main);
