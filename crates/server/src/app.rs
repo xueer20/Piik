@@ -20,9 +20,6 @@ mod tunnel;
 mod sites;
 #[path = "app_cloudflared.rs"]
 mod cloudflared;
-#[cfg(windows)]
-#[path = "app_certs.rs"]
-mod app_certs;
 
 #[path = "app_events.rs"]
 pub(crate) mod events;
@@ -992,10 +989,6 @@ async fn serve_owned_with_hooks(
     // reqwest's rustls-no-provider requires a process default even for HTTP URLs.
     // Initialize before any App request, independent of earlier WSS/HTTPS activity.
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-    // Self-trust the bundled IP-entry certificate in the current user root store so the
-    // rustls and WebView2 legs both trust the VPS IP entry with no external setup.
-    #[cfg(windows)]
-    app_certs::ensure_user_root_cert();
     let address = listener.local_addr()?;
     if !address.ip().is_loopback() {
         bail!("App service requires a loopback listener");

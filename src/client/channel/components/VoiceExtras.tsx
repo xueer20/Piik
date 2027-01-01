@@ -197,6 +197,17 @@ function MusicRoom({ channel, roomId, own, roomName }: RoomProps & {
   </>;
 }
 
+const presetLabels: Record<string, CopyKey> = {
+  "e3b4a60e-28d9-4430-a6cf-207f06050100": "pad.clap",
+  "e3b4a60e-28d9-4430-a6cf-207f06050101": "pad.duck",
+  "e3b4a60e-28d9-4430-a6cf-207f06050102": "pad.pop",
+  "e3b4a60e-28d9-4430-a6cf-207f06050103": "pad.cricket",
+  "e3b4a60e-28d9-4430-a6cf-207f06050104": "pad.bell",
+  "e3b4a60e-28d9-4430-a6cf-207f06050105": "pad.spring",
+  "e3b4a60e-28d9-4430-a6cf-207f06050106": "pad.laser",
+  "e3b4a60e-28d9-4430-a6cf-207f06050107": "pad.horn",
+};
+
 function PadBank({ channel, roomId }: RoomProps) {
   const { t } = useCopy();
   const bank = channel.soundboard;
@@ -219,9 +230,10 @@ function PadBank({ channel, roomId }: RoomProps) {
     return () => { el.pause(); URL.revokeObjectURL(url); };
   }, [draft]);
   const ready = roomId === snap.roomId && snap.loaded;
+  const clipName = (clip: { id: string; name: string }) => presetLabels[clip.id] ? t(presetLabels[clip.id]) : clip.name;
   const clips = ready ? snap.sounds : [];
   const mine = clips.filter(s => s.ownerId === channel.self?.id);
-  const visible = manage ? mine : clips.filter(s => s.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const visible = manage ? mine : clips.filter(s => clipName(s).toLowerCase().includes(query.trim().toLowerCase()));
   const last = snap.lastPlay?.roomId === roomId ? snap.lastPlay : null;
   const message = snap.error && snap.roomId === roomId && <small role="alert">{t(soundboardErrorKey(snap.error))}</small>;
   const selectFile = () => picker.current?.click();
@@ -275,16 +287,17 @@ function PadBank({ channel, roomId }: RoomProps) {
               }}/>
           </div>)}</div> : <>
           <div className="studio-pads">{visible.map(clip => {
+            const name = clipName(clip);
             const playing = snap.playing && last?.id === clip.id;
             return <button type="button" key={clip.id} data-playing={playing} data-color={clips.indexOf(clip) % 6}
-              aria-label={t("soundboard.play", { name: clip.name })} title={clip.name + " · " + userLabel(channel, clip.ownerId, t("music.someone"))}
+              aria-label={t("soundboard.play", { name })} title={name + " · " + (presetLabels[clip.id] ? t("pad.preset") : userLabel(channel, clip.ownerId, t("music.someone")))}
               onClick={() => void bank.play(roomId, clip.id).catch(() => {})}>
-              <span><Glyph name={playing ? "speaker" : "play"} size={17}/>
+              <span><Glyph name={playing ? "speaker" : "play"} size={14}/>
                 <small>{t("soundboard.duration", { seconds: (clip.durationMs / 1000).toFixed(1) })}</small>
-              </span><strong>{clip.name}</strong>
+              </span><strong>{name}</strong>
             </button>;
           })}</div>
-          <small role="status">{last ? t("soundboard.lastPlay", { name: userLabel(channel, last.userId, t("music.someone")), sound: last.name }) : t("studio.tap")}</small>
+          <small role="status">{last ? t("soundboard.lastPlay", { name: userLabel(channel, last.userId, t("music.someone")), sound: clipName(last) }) : t("studio.tap")}</small>
         </>}
       </>}
   </>;

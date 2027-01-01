@@ -24,6 +24,28 @@ struct StoredSound {
     created_at: u64,
 }
 
+// Stable ids keep clients on the same clip across upgrades. Built-ins have no room file or uploader.
+struct Preset {
+    id: Uuid,
+    name: &'static str,
+    audio: &'static [u8],
+}
+
+const PRESETS: &[Preset] = &[
+    Preset { id: Uuid::from_u128(0xe3b4a60e_28d9_4430_a6cf_207f06050100), name: "掌声", audio: include_bytes!("sounds/applause.mp3") },
+    Preset { id: Uuid::from_u128(0xe3b4a60e_28d9_4430_a6cf_207f06050101), name: "鸭叫", audio: include_bytes!("sounds/duck.mp3") },
+    Preset { id: Uuid::from_u128(0xe3b4a60e_28d9_4430_a6cf_207f06050102), name: "气泡", audio: include_bytes!("sounds/bubble.mp3") },
+    Preset { id: Uuid::from_u128(0xe3b4a60e_28d9_4430_a6cf_207f06050103), name: "蟋蟀", audio: include_bytes!("sounds/cricket.mp3") },
+    Preset { id: Uuid::from_u128(0xe3b4a60e_28d9_4430_a6cf_207f06050104), name: "叮咚", audio: include_bytes!("sounds/bell.mp3") },
+    Preset { id: Uuid::from_u128(0xe3b4a60e_28d9_4430_a6cf_207f06050105), name: "弹簧", audio: include_bytes!("sounds/spring.mp3") },
+    Preset { id: Uuid::from_u128(0xe3b4a60e_28d9_4430_a6cf_207f06050106), name: "激光", audio: include_bytes!("sounds/laser.mp3") },
+    Preset { id: Uuid::from_u128(0xe3b4a60e_28d9_4430_a6cf_207f06050107), name: "喇叭", audio: include_bytes!("sounds/horn.mp3") },
+];
+
+fn preset(id: Uuid) -> Option<&'static Preset> {
+    PRESETS.iter().find(|clip| clip.id == id)
+}
+
 pub struct SoundboardStore {
     root: PathBuf,
 }
@@ -90,7 +112,16 @@ impl SoundboardStore {
 
     /// Every clip shared inside this room.
     pub fn list(&self, room_id: &str) -> Vec<SoundboardSound> {
-        self.all(room_id).iter().map(Self::public).collect()
+        static BUILTINS: std::sync::OnceLock<Vec<SoundboardSound>> = std::sync::OnceLock::new();
+        let mut sounds = BUILTINS.get_or_init(|| PRESETS.iter().map(|clip| SoundboardSound {
+            id: clip.id,
+            owner_id: Uuid::nil(),
+            name: clip.name.to_owned(),
+            duration_ms: mp3_duration_ms(clip.audio).expect("validated preset"),
+            created_at: 0,
+        }).collect()).clone();
+        sounds.extend(self.all(room_id).iter().map(Self::public));
+        sounds
     }
 
     fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -111,6 +142,7 @@ impl SoundboardStore {
         audio: &str,
         now: u64,
     ) -> Result<SoundboardSound, &'static str> {
+        if preset(id).is_some() { return Err("soundboard_id_conflict"); }
         if id.is_nil() {
             return Err("invalid_soundboard_audio");
         }
@@ -155,6 +187,7 @@ impl SoundboardStore {
 
     /// Only the member who uploaded a clip may remove it; everyone in the room shares the rest of the list.
     pub fn delete(&self, owner: Uuid, room_id: &str, id: Uuid) -> Result<(), &'static str> {
+        if preset(id).is_some() { return Err("soundboard_unavailable"); }
         let sound = self.read_meta(room_id, id).ok_or("soundboard_unavailable")?;
         if sound.owner_id != owner {
             return Err("soundboard_unavailable");
@@ -170,12 +203,14 @@ impl SoundboardStore {
     }
 
     pub fn audio(&self, room_id: &str, id: Uuid) -> Result<String, &'static str> {
+        if let Some(clip) = preset(id) { return Ok(Base64::encode_string(clip.audio)); }
         self.read_meta(room_id, id).ok_or("soundboard_unavailable")?;
         let bytes = fs::read(self.audio_path(room_id, id)).map_err(|_| "soundboard_unavailable")?;
         Ok(Base64::encode_string(&bytes))
     }
 
     pub fn name(&self, room_id: &str, id: Uuid) -> Result<String, &'static str> {
+        if let Some(clip) = preset(id) { return Ok(clip.name.to_owned()); }
         let sound = self.read_meta(room_id, id).ok_or("soundboard_unavailable")?;
         Ok(sound.name)
     }
@@ -332,6 +367,22 @@ mod tests {
     }
 
     #[test]
+    fn presets_work_in_fresh_rooms_and_cannot_be_overwritten_or_removed() {
+        let store = SoundboardStore::default();
+        let user = Uuid::new_v4();
+        let mut ids = std::collections::HashSet::new();
+        for clip in PRESETS {
+            assert!(ids.insert(clip.id));
+            assert!((100..=2_000).contains(&mp3_duration_ms(clip.audio).unwrap()));
+            assert_eq!(store.name("a", clip.id).unwrap(), clip.name);
+            let audio = store.audio("b", clip.id).unwrap();
+            assert_eq!(Base64::decode_vec(&audio).unwrap(), clip.audio);
+            assert!(store.upload(user, "a", clip.id, "custom", &audio, 42).is_err());
+            assert!(store.delete(user, "b", clip.id).is_err());
+        }
+    }
+
+    #[test]
     fn upload_validates_name_type_length_and_owner() {
         let directory = tempfile::tempdir().unwrap();
         let store = SoundboardStore::new(directory.path().join("soundboard"));
@@ -343,8 +394,8 @@ mod tests {
         let sound = store.upload(owner, room, id, "  叮咚  ", &audio, 1).unwrap();
         assert_eq!(sound.name, "叮咚");
         assert_eq!(sound.owner_id, owner);
-        assert_eq!(store.list(room).len(), 1);
-        assert!(store.list(elsewhere).is_empty());
+        assert_eq!(store.list(room).len(), PRESETS.len() + 1);
+        assert_eq!(store.list(elsewhere).len(), PRESETS.len());
         assert_eq!(store.name(room, id).unwrap(), "叮咚");
         assert_eq!(store.audio(room, id).unwrap(), audio);
         assert_eq!(store.name(elsewhere, id), Err("soundboard_unavailable"));
@@ -354,7 +405,7 @@ mod tests {
         assert_eq!(store.delete(other, room, id), Err("soundboard_unavailable"));
         assert_eq!(store.delete(owner, elsewhere, id), Err("soundboard_unavailable"));
         assert_eq!(store.delete(owner, room, id), Ok(()));
-        assert!(store.list(room).is_empty());
+        assert_eq!(store.list(room).len(), PRESETS.len());
         assert_eq!(store.upload(owner, room, Uuid::new_v4(), "", &audio, 3).err(), Some("invalid_soundboard_name"));
         let long = Base64::encode_string(&mp3_frames(500));
         assert_eq!(store.upload(owner, room, Uuid::new_v4(), "长", &long, 4).err(), Some("soundboard_too_long"));
