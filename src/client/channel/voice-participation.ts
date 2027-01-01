@@ -59,7 +59,7 @@ export interface VoiceSession {
   levels(roomId: string): Promise<ReadonlyMap<string, number>>;
   /** The input preference changed, so the view must show it. */
   changed(): void;
-  feedback?(sound: "voice-join" | "voice-leave" | "voice-mute" | "voice-unmute"): void;
+  feedback?(sound: "voice-join" | "voice-leave" | "voice-mute" | "voice-unmute", roomId?: string): void;
   microphoneFailure(error: string | null): void;
 }
 
@@ -163,7 +163,7 @@ export class VoiceParticipation {
       if (this.rooms.get(roomId) === intent) {
         intent.joined = true;
         this.refresh();
-        this.session.feedback?.("voice-join");
+        this.session.feedback?.("voice-join", roomId);
       }
     } catch (error) {
       const left = this.rooms.get(roomId) !== intent;
@@ -184,7 +184,7 @@ export class VoiceParticipation {
     this.forgetRoom(roomId);
     if (id) this.retire(id);
     this.refresh();
-    if (wasJoined) this.session.feedback?.("voice-leave");
+    if (wasJoined) this.session.feedback?.("voice-leave", roomId);
     // The row that asked is retired by the leave itself, so its failure is the page's.
     return this.unattended(roomId, this.sync(roomId));
   };

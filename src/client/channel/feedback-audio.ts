@@ -1,3 +1,4 @@
+import { mix, listenStudio } from "./studio";
 import type { ReactionId } from "../../shared/room-interactions";
 import { playbackOutput } from "../media/playback-output";
 import { feedbackClipBytes, type FeedbackClip } from "./feedback-clip";
@@ -478,6 +479,7 @@ export class FeedbackAudio {
   private context: AudioContext | null = null;
   private output?: ReturnType<typeof playbackOutput.attach>;
   private releaseOutput?: () => void;
+  private releaseMix?: () => void;
   private gain: GainNode | null = null;
   private warmthIn: GainNode | null = null;
   private warmthNodes: AudioNode[] = [];
@@ -508,7 +510,7 @@ export class FeedbackAudio {
     this.muted = muted;
     this.clips = clips;
     this.enabled = enabled; this.volume = volume;
-    if (this.gain) this.gain.gain.value = volume;
+    if (this.gain) this.gain.gain.value = volume * mix("cues");
     if (!enabled || volume === 0) { this.close(); return; }
     if (this.context) this.prepareClips(this.context);
     this.armActivation();
@@ -568,7 +570,8 @@ export class FeedbackAudio {
         this.releaseOutput = playbackOutput.subscribe(() => {
           if (playbackOutput.failedFor(context)) this.cancelCue();
         });
-        this.gain = context.createGain(); this.gain.gain.value = this.volume;
+        this.gain = context.createGain(); this.gain.gain.value = this.volume * mix("cues");
+        this.releaseMix = listenStudio(() => { if (this.gain) this.gain.gain.value = this.volume * mix("cues"); });
         this.gain.connect(context.destination);
         this.attachWarmthBus(context, this.gain);
         context.onstatechange = () => {
@@ -678,6 +681,7 @@ export class FeedbackAudio {
     for (const node of this.warmthNodes) node.disconnect();
     this.warmthNodes = [];
     this.warmthIn = null;
+    this.releaseMix?.(); this.releaseMix = undefined;
     this.gain?.disconnect(); this.gain = null;
     this.releaseOutput?.(); this.releaseOutput = undefined;
     this.output?.(); this.output = undefined;

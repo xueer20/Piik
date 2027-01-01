@@ -1417,11 +1417,22 @@ export class ChannelMedia {
     return counts;
   }
 
+  repairMember(publicationId: string): void {
+    const publication = this.publications.find(p => p.id === publicationId);
+    if (publication?.kind !== "voice" || isMusicSource(publication.source)) return;
+    for (const peer of this.peerRuntimes()) {
+      for (const flow of peer.plan.incoming) {
+        if (!flow.selected || flow.publicationId !== publicationId) continue;
+        this.send({ type: "flow_state", flowId: flow.id, pairId: peer.plan.id, state: "failed" });
+      }
+    }
+  }
+
   async voiceActivity(roomId: string): Promise<ReadonlyMap<string, number>> {
     const levels = new Map<string, number>();
     const incoming = (peer: Peer) => peer.plan.incoming.flatMap(flow => {
       const publication = this.publications.find(value => value.id === flow.publicationId && value.roomId === roomId
-        && value.kind === "voice" && !value.paused && this.subscriptions.includes(value.id));
+        && value.kind === "voice" && !isMusicSource(value.source) && !value.paused && this.subscriptions.includes(value.id));
       const input = peer.inputs.get(flow.id), track = input?.audio;
       return flow.selected && publication && input?.ready && track && this.ownsInput(peer, flow.id, input)
         ? [{ flowId: flow.id, publication, input, track }] : [];

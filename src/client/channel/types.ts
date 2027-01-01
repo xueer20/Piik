@@ -415,6 +415,8 @@ export interface ChannelActions {
   voiceBusy(): boolean;
   pendingVoiceReadmission?(): string[];
   /** Post-gain linear levels keyed by the speaking endpoint/session, never its relay. */
+  syncStudio?(roomId: string): void;
+  repairMember?(id: string): void;
   voiceActivity(roomId: string, localOnly?: boolean): Promise<ReadonlyMap<string, number>>;
   setDeafened(roomId: string, deafened: boolean): Promise<void>;
   setInputVolume(volume: number): void;

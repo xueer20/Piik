@@ -973,6 +973,7 @@ fn image_directory_and_active_host_output_fit_the_domain_socket_budget() {
     output.projection.voice = sessions
         .iter()
         .map(|session| VoiceInfo {
+            studio: None,
             session_id: *session,
             room_id: room_id.clone(),
             muted: false,

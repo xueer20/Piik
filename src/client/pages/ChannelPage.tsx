@@ -20,6 +20,7 @@ import { isDismissKey } from "../ui/shortcut-key";
 import { useSurfaceDocument } from "../ui/panel-window";
 import { composeDocumentTitle, usePageTitle } from "../ui/document-title";
 import { voiceOutput } from "../channel/use-voice-playback";
+import { StudioMonitor } from "../channel/components/StudioMonitor";
 import { ChannelAudio } from "../channel/components/ChannelMedia";
 import { useTheaterMode } from "../components/living/use-theater-mode";
 import { ChannelCallControls } from "../channel/components/ChannelVoiceRooms";
@@ -554,7 +555,8 @@ function RoomWorkspace({ channel, selected, onSelect, restoreRoom, incomingURL, 
           <div ref={entrySlot} className="c3-room-slot" />
         </div>
         </div>
-        {voice.playing.map(publication => <ChannelAudio key={publication.sessionId} publicationId={publication.id} stream={streams.get(publication.id)!}
+        <StudioMonitor channel={channel}/>
+        {voice.playing.map(publication => <ChannelAudio userId={publication.userId} key={publication.sessionId} publicationId={publication.id} stream={streams.get(publication.id)!}
           onRendering={voice.reportRendering} onPlaybackObservation={channel.voicePlaybackObservation}
           {...voiceOutput(channel, publication)} voiceContext={voice.context}
           label={`${nameOfUser(publication.userId)} — ${nameOfRoom(publication.roomId)}`} />)}

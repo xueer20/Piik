@@ -1,3 +1,4 @@
+import { mix, onMix, registerRepair, studio } from "../studio";
 import { WaitingGame, WaitingGameInvite } from "./WaitingGame";
 import { receivePreparationLabel, receiveRouteLabel, type ScreenStageStatus } from "../presentation";
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -611,8 +612,8 @@ export function ChannelVideo({ stream, returning, waitingStatus, owned, localSou
   </div>;
 }
 
-export function ChannelAudio({ publicationId, stream, muted, volume, voiceContext, label, onRendering, onPlaybackObservation }: {
-  publicationId: string; stream: MediaStream; muted: boolean; volume: number; voiceContext: VoicePlaybackContext; label: string;
+export function ChannelAudio({ userId, publicationId, stream, muted, volume, voiceContext, label, onRendering, onPlaybackObservation }: {
+  userId?: string; publicationId: string; stream: MediaStream; muted: boolean; volume: number; voiceContext: VoicePlaybackContext; label: string;
   onRendering(publicationId: string, stream: MediaStream, state: VoiceRendering | undefined): void;
   onPlaybackObservation: ChannelActions["voicePlaybackObservation"];
 }) {
@@ -620,12 +621,14 @@ export function ChannelAudio({ publicationId, stream, muted, volume, voiceContex
   const output = useRef<ViewerAudio | null>(null);
   const track = liveAudioTrack(stream);
   const applyListening = useEffectEvent((player: ViewerAudio) => {
-    player.setLevel(volume);
+    const level = volume * mix("voice", userId);
+    player.setLevel(studio().balance && studio().limit ? Math.min(1, level) : level);
     player.setMuted(muted);
   });
   useEffect(() => {
     if (output.current) applyListening(output.current);
-  }, [volume, muted]);
+    return onMix(() => { if (output.current) applyListening(output.current); });
+  }, [volume, muted, userId]);
   useEffect(() => {
     const element = ref.current;
     if (!element || !track) return;
@@ -660,6 +663,22 @@ export function ChannelAudio({ publicationId, stream, muted, volume, voiceContex
     });
     applyListening(playback);
     playback.bind(selected);
+    const recover = () => {
+      if (!ownsBinding()) return;
+      playback.resume();
+      element.srcObject = null;
+      element.srcObject = selected;
+      playback.bind(selected);
+      play();
+    };
+    const releaseRepair = registerRepair(publicationId, recover);
+    let lastTime = element.currentTime, stalled = 0;
+    const timer = setInterval(() => {
+      if (!ownsBinding() || !studio().autoRepair || track.muted || track.readyState !== "live"
+          || element.paused || element.currentTime !== lastTime) stalled = 0;
+      else if (++stalled === 4) recover();
+      lastTime = element.currentTime;
+    }, 1500);
     const unregister = registerDebugCollector("voice-playback", () => debugSample("audio", "voice-player", () => ({
       publicationId, streamId: stream.id, trackId: track.id, playing: playing && !element.paused,
       outputReady, currentTime: element.currentTime, elementMuted: element.muted,
@@ -693,6 +712,7 @@ export function ChannelAudio({ publicationId, stream, muted, volume, voiceContex
     play();
     return () => {
       current = false;
+      clearInterval(timer); releaseRepair();
       unsubscribe(); leave();
       for (const [event, listener] of Object.entries(listeners)) element.removeEventListener(event, listener);
       stopRendering();

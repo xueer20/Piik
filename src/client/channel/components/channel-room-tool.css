@@ -7,7 +7,7 @@
 .c3-speaking-people [data-speaking] .c3-speaking-mic { color: var(--live-ink); }
 .c3-speaking-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .c3-speaking-people > p { grid-column: 1 / -1; margin: 1em auto; color: var(--muted); font-size: var(--type-label-size); }
-.c3-speaking-people .lr-person { flex: none; width: 28px; height: 34px; }
+.c3-speaking-people .lr-person { flex: none; width: var(--avatar,28px); height: calc(var(--avatar,28px) * 1.2); }
 .c3-speaking-people [data-speaking] .lr-person { filter: drop-shadow(0 0 3px var(--live)); }
 .c3-speaking-people [data-speaking] .lr-person-status[data-microphone] .lr-person-mic-position { color: var(--live); }
 .c3-room-slot { display: contents; }

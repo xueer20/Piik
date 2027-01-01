@@ -94,6 +94,16 @@ fn app_main(browser: bool) -> Result<()> {
     #[cfg(target_os = "windows")]
     if !terminal {
         let (config, port) = configuration()?;
+        // Check the signed Voice distribution independently of the channel's webpage.
+        if BUILD_VERSION.contains("-voice.") && env::var_os("PIIK_APP_DATA_DIR").is_none() {
+            if let Some(folder) = env::current_exe()?.parent() {
+                let updater = folder.join("PiikUpdate.exe");
+                if updater.is_file() {
+                    let _ = std::process::Command::new(updater)
+                        .args(["--startup", BUILD_VERSION]).current_dir(folder).spawn();
+                }
+            }
+        }
         return piik_server::app_windows::run(config, port);
     }
     #[cfg(target_os = "macos")]

@@ -34,6 +34,7 @@ import { readPreferredQuality, savePreferredQuality, supportsCaptureProfile, typ
 import { browserCaptureDevices } from "../media/capture-devices";
 import { RoomReading } from "./room-reading";
 import { RoomConversation } from "./room-conversation";
+import { studio } from "./studio";
 import { ChannelFeedback } from "./channel-feedback";
 import { ChannelProfiles } from "./channel-profiles";
 import { ChannelRequests, roomRequestTimeout } from "./channel-requests";
@@ -103,7 +104,12 @@ export class ChannelSession {
     refresh: () => this.refreshActivity(),
     levels: roomId => this.media.voiceActivity(roomId),
     changed: () => this.patch({}),
-    feedback: sound => this.feedback.voice(sound),
+    feedback: (sound, roomId) => {
+      const cue = roomId && studio().sounds[roomId]?.[sound === "voice-join" ? "arrival" : "departure"];
+      const prefs = this.view.feedbackSound;
+      if (!cue || !roomId) this.feedback.voice(sound);
+      else if (prefs.enabled && !prefs.muted?.voice) void this.soundboard.cue(roomId, cue, prefs.volume, true);
+    },
     microphoneFailure: error => {
       if (error !== null) this.patch({ error }, "voice-microphone");
       else this.retireFailure("voice-microphone");
@@ -175,6 +181,7 @@ export class ChannelSession {
     patch: patch => this.patch(patch),
   });
   private readonly connection: ChannelConnection = new ChannelConnection({
+    studioBuild: () => this.appLink.current?.build?.replace(/[^a-zA-Z0-9.+-]/g, "").slice(0,48) || "web-studio.1",
     view: () => this.view,
     closed: () => this.closed,
     media: () => this.media,
@@ -244,6 +251,7 @@ export class ChannelSession {
   private provisionalCreator = false;
   private releaseDebug?: () => void;
   private readonly feedback = new ChannelFeedback({
+    cue: (room, id, volume) => { void this.soundboard.cue(room, id, volume); },
     view: () => this.view,
     closed: () => this.closed,
     roomId: () => this.roomId,
@@ -1438,6 +1446,10 @@ export class ChannelSession {
   voiceBusy = this.voice.busy;
   pendingVoiceReadmission = () => this.voice.pendingReadmission();
   voiceActivity = this.voice.activity;
+  syncStudio = (roomId: string) => {
+    if (this.voice.joined(roomId)) this.connection.send({ type: "voice", roomId, joined: true, settingsOnly: true, muted: true, deafened: false });
+  };
+  repairMember = (id: string) => this.media.repairMember(id);
   setInputVolume = this.voice.setInputVolume;
   configureVoiceInput = this.voice.configureInput;
   setMicrophoneMode = this.voice.setMicrophoneMode;

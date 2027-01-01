@@ -1,3 +1,4 @@
+import { profile } from "./studio";
 import { debugError, debugEvent } from "../lib/debug";
 import { LONG_WAIT_MS } from "../ui/long-wait";
 import { channelReplyTimeout } from "./channel-requests";
@@ -26,6 +27,7 @@ export interface JoinAttempt {
 
 /** What the connection uses from the session, which keeps the identity, the page lifetime, recovery, the media engine and the view. */
 export interface ChannelConnectionPort {
+  studioBuild?(): string;
   view(): ChannelView;
   closed(): boolean;
   media(): Pick<ChannelMedia, "currentLocalCandidate" | "resync" | "replayIce">;
@@ -174,6 +176,9 @@ export class ChannelConnection {
   /** True once the open socket accepts the command. The peer has yet to confirm it. */
   write(command: ChannelCommand & { requestId?: string }): boolean {
     if (this.socket?.readyState !== WebSocket.OPEN) return false;
+    if (command.type === "voice" && command.joined && this.session.studioBuild && typeof window !== "undefined") {
+      command = { ...command, studio: profile(command.roomId, this.session.studioBuild()) };
+    }
     this.socket.send(encodeChannelCommand(command));
     if (command.type === "flow_state") {
       const { pairId, flowId, state } = command;

@@ -339,6 +339,10 @@ pub enum Command {
     },
     Voice {
         room_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        studio: Option<VoiceStudio>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        settings_only: bool,
         joined: bool,
         muted: bool,
         deafened: bool,
@@ -1739,7 +1743,22 @@ impl TryFrom<String> for AudienceState {
 
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct VoiceStudio {
+    pub build: String,
+    pub arrival: Option<Uuid>,
+    pub departure: Option<Uuid>,
+    pub routes: [AudioRoute; 3],
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum AudioRoute { Auto, Direct, Stable, Relay, Latency }
+
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct VoiceInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studio: Option<VoiceStudio>,
     pub session_id: Uuid,
     pub room_id: String,
     pub muted: bool,

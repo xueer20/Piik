@@ -2276,7 +2276,7 @@ fn relay_candidates_admit_the_writer_and_voice_member_within_the_room_grant() {
         voice_socket,
         Request {
             request_id: None,
-            command: Command::Voice {
+            command: Command::Voice { studio: None, settings_only: false,
                 room_id: room.into(),
                 joined: true,
                 muted: true,

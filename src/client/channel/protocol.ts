@@ -95,6 +95,11 @@ export const MUSIC_SOURCE_KIND = "music";
 export function isMusicSource(source: ScreenSource | null | undefined): boolean {
   return !!source && (source.audioOnly === true || source.kind === MUSIC_SOURCE_KIND);
 }
+const voiceStudioSchema = z.object({
+  build: z.string().max(48), arrival: z.uuid().nullable(), departure: z.uuid().nullable(),
+  routes: z.array(z.enum(["auto", "direct", "stable", "relay", "latency"])).length(3),
+});
+export type VoiceStudio = z.infer<typeof voiceStudioSchema>;
 export const soundboardSoundSchema = z.object({ id, ownerId: id, name: z.string(), durationMs: z.number().int().nonnegative(), createdAt: z.number().int().nonnegative() });
 export type SoundboardSound = z.infer<typeof soundboardSoundSchema>;
 export interface ScreenDescription { source: ScreenSource; videoSettings: VideoSettings }
@@ -260,7 +265,7 @@ export const snapshotSchema = z.object({
   users: z.array(userSummarySchema),
   sessions: z.array(z.object({ id, userId: id, online: z.boolean(), helperSessionId: id.optional(), ...productVersionSchema.shape })),
   publications: z.array(publicationSchema),
-  voice: z.array(z.object({ sessionId: id, roomId: id, muted: z.boolean(), deafened: z.boolean() })),
+  voice: z.array(z.object({ studio: voiceStudioSchema.optional(), sessionId: id, roomId: id, muted: z.boolean(), deafened: z.boolean() })),
   subscriptions: z.array(id),
   watchActivities: z.array(watchActivitySchema),
   watchSubscriptions: z.array(z.object({ id, mode: z.enum(["direct", "peer"]) })),
@@ -642,7 +647,7 @@ export type ChannelCommand =
   | { type: "transfer_source"; publicationId: string; toSessionId: string }
   | { type: "set_helper"; helperSessionId: string | null }
   | { type: "subscribe"; publicationId: string; enabled: boolean }
-  | { type: "voice"; roomId: string; joined: boolean; muted: boolean; deafened: boolean }
+  | { type: "voice"; studio?: VoiceStudio; settingsOnly?: boolean; roomId: string; joined: boolean; muted: boolean; deafened: boolean }
   | { type: "soundboard_list"; roomId: string; follow?: boolean }
   | { type: "soundboard_upload"; roomId: string; id: string; name: string; audio: string }
   | { type: "soundboard_delete"; roomId: string; id: string }

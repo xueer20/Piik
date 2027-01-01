@@ -11,6 +11,7 @@ import type { NativeMusicApp, NativeCaptureTarget } from "../../native/wire";
 import { musicNowPlaying } from "../listen-together";
 import { MusicPlayer } from "./ChannelStage";
 import "./voice-extras.css";
+import { Signal, StudioPanel } from "./StudioPanel";
 
 function errorCode(error: unknown): string {
   return error instanceof Error && error.message ? error.message : "unknown";
@@ -48,7 +49,7 @@ function soundboardErrorKey(code: string): CopyKey {
   return soundboardErrors[code] ?? "soundboard.error.failed";
 }
 
-type Panel = "music" | "soundboard";
+type Panel = "music" | "soundboard" | "sliders";
 type RoomProps = { channel: ChannelController; roomId: string };
 
 export function VoiceExtras({ channel, roomId, compact = false }: RoomProps & { compact?: boolean }) {
@@ -70,13 +71,20 @@ export function VoiceExtras({ channel, roomId, compact = false }: RoomProps & { 
   const heard = current?.deafened ? [] : (channel.state?.publications.filter((p): p is MusicPublication =>
     isMusicShare(p) && p.kind === "voice" && p.roomId === target && !channel.ownedScreens.has(p.id)
     && channel.streams.has(p.id)) ?? []);
-  const modes: Panel[] = ["music", "soundboard"];
+  const modes: Panel[] = ["music", "soundboard", "sliders"];
   return <>
     <span className="studio-launch" data-compact={compact || undefined} ref={anchor}>
       {compact ? <Btn icon="soundboard" size="dense" className="is-tonal" textTooltip
         title={{ text: t("music.title") + " · " + t("soundboard.title") }} hasPopup="dialog"
         controls={id} popoverTarget={id} expanded={open} pressed={!!own || clips.playing} disabled={!roomId}
         onClick={() => setChosen(roomId)}/> : modes.map(mode => {
+          if (mode === "sliders") return <button key={mode} className="studio-launch-mix" type="button"
+            aria-label="混音与连接" aria-pressed={tab === mode && open} popoverTarget={id}
+            onClick={e => {
+              if (open && tab !== mode) e.preventDefault();
+              setTab(mode);
+              if (!open) setChosen(roomId);
+            }}><Glyph name="sliders" size={16}/><Signal roomId={roomId}/></button>;
           const label = mode === "music" ? "music.title" : "soundboard.title";
           const active = mode === "music" ? !!own : clips.playing;
           return <Btn key={mode} icon={mode} size="dense" className="is-tonal" cap={label} title={label}
@@ -103,14 +111,14 @@ export function VoiceExtras({ channel, roomId, compact = false }: RoomProps & { 
         </select> : <span>{name(target)}</span>}</span>}
       status={<div className="studio-tabs">{modes.map(mode =>
         <button type="button" key={mode} aria-pressed={tab === mode} onClick={() => setTab(mode)}>
-          <Glyph name={mode} size={17}/>{t(mode === "music" ? "music.title" : "soundboard.title")}
+          <Glyph name={mode} size={17}/>{mode === "sliders" ? <>混音 <Signal roomId={target}/></> : t(mode === "music" ? "music.title" : "soundboard.title")}
         </button>)}</div>}
       footer={open && tab === "soundboard" && <div className="studio-volume">
         <AudioVolumeControl label="soundboard.volume" max={1} volume={clips.volume} onVolume={v => channel.soundboard.setVolume(v)}/>
       </div>}>
       {open && target && <div key={target} className="studio-body">
         {current?.deafened && <small className="studio-warn">{t("studio.muted")}</small>}
-        {tab === "music" ? <MusicRoom channel={channel} roomId={target} own={own} roomName={name}/>
+        {tab === "sliders" ? <StudioPanel channel={channel} roomId={target}/> : tab === "music" ? <MusicRoom channel={channel} roomId={target} own={own} roomName={name}/>
           : <PadBank channel={channel} roomId={target}/>}
       </div>}
     </TitledCard>

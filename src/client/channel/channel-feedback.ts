@@ -14,6 +14,7 @@ export interface ChannelFeedbackPort {
   closed(): boolean;
   /** The room the main page shows. */
   roomId(): string;
+  cue?(roomId: string, id: string, volume: number): void;
   voiceJoined(roomId: string): boolean;
   /** The author of a message in the room's loaded history. */
   messageAuthor(roomId: string, target: Extract<ContentReactionTarget, { messageSeq: number }>): string | undefined;
@@ -129,8 +130,15 @@ export class ChannelFeedback {
       if (!selfBefore || !selfNow) continue;
       const before = new Set(previous.voice.filter(member => member.roomId === room.id && member.sessionId !== sessionId).map(member => member.sessionId));
       const now = new Set(state.voice.filter(member => member.roomId === room.id && member.sessionId !== sessionId).map(member => member.sessionId));
-      for (const id of now) if (!before.has(id)) joined = true;
-      for (const id of before) if (!now.has(id)) left = true;
+      const custom = (snapshot: ChannelSnapshot, id: string, event: "arrival" | "departure") => {
+        const cue = snapshot.voice.find(v => v.roomId === room.id && v.sessionId === id)?.studio?.[event];
+        if (!cue || !this.session.cue) return false;
+        const prefs = this.session.view().feedbackSound;
+        if (!prefs.muted?.voice) this.session.cue(room.id, cue, prefs.volume);
+        return true;
+      };
+      for (const id of now) if (!before.has(id) && !custom(state, id, "arrival")) joined = true;
+      for (const id of before) if (!now.has(id) && !custom(previous, id, "departure")) left = true;
     }
     if (joined) this.feedbackAudio.play("voice-join");
     else if (left) this.feedbackAudio.play("voice-leave");

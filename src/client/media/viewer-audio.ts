@@ -1,3 +1,4 @@
+import { mix, listenStudio } from "../channel/studio";
 import { playbackOutput } from "./playback-output";
 import { debugTrackSample } from "../lib/debug-webrtc";
 import { debugSample, registerDebugCollector } from "../lib/debug";
@@ -48,6 +49,7 @@ export class ViewerAudio {
   private nativeVolume: number;
   private nativeMuted: boolean;
   private readonly releaseDebug: () => void;
+  private readonly releaseMix: () => void;
   private readonly releaseOutput: () => void;
 
   constructor(
@@ -62,6 +64,7 @@ export class ViewerAudio {
     this.muted = video.muted;
     this.nativeVolume = video.volume;
     this.nativeMuted = video.muted;
+    this.releaseMix = listenStudio(this.sync);
     this.releaseOutput = playbackOutput.subscribe(this.sync);
     this.releaseDebug = registerDebugCollector("audio-playback", () => {
       if (this.track) debugTrackSample(this.track, { role: "audio-playback-input" });
@@ -162,6 +165,7 @@ export class ViewerAudio {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.releaseMix();
     this.releaseOutput();
     this.detachElement();
     this.releaseDebug();
@@ -204,14 +208,15 @@ export class ViewerAudio {
   private readonly sync = (): void => {
     if (this.disposed) return;
     const { route } = this.outputState();
+    const level = this.level * (this.voiceContext ? 1 : mix("screen"));
     if (this.gain) {
       this.gain.gain.value =
         route === "web-audio" && !this.muted && !this.video.paused && !this.video.ended
-          ? this.level
+          ? level
           : 0;
     }
-    this.video.volume = Math.min(this.level, 1);
-    this.video.muted = route !== "native-element" || this.muted || this.level === 0;
+    this.video.volume = Math.min(level, 1);
+    this.video.muted = route !== "native-element" || this.muted || level === 0;
     // iPhone may ignore volume writes; echoes must match actual native state,
     // while the requested listening level stays owned by the gain graph.
     this.nativeVolume = this.video.volume;

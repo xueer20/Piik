@@ -1,4 +1,4 @@
-.studio-launch { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin: 8px 4px 4px; }
+.studio-launch { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)) auto; gap: 8px; margin: 8px 4px 4px; }
 .studio-launch .lr-btn { min-width: 0; width: 100%; border-radius: var(--control-radius); }
 .studio-launch .lr-btn[aria-pressed=true] { color: var(--live-ink); background: color-mix(in srgb,var(--live) 14%,transparent); border-color: transparent; }
 .studio-launch .lr-btn[aria-expanded=true] { color: var(--action-text); background: color-mix(in srgb,var(--action) 12%,transparent); border-color: var(--action); }
@@ -26,7 +26,7 @@
 .studio-room select, .studio-room span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio-room select { min-width: 0; max-width: calc(100% - 28px); padding-block: 3px; }
 .studio-room option { background: var(--paper); }
-.studio-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; border-radius: 14px; background: var(--wall); padding: 4px; margin-top: 10px; }
+.studio-tabs { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; border-radius: 14px; background: var(--wall); padding: 4px; margin-top: 10px; }
 .studio-tabs button { justify-content: center; min-height: 36px; padding: 4px; font-weight: 650; color: var(--muted); border-radius: 11px; font-size: 14px; }
 .studio-tabs button[aria-pressed=true] { color: var(--action-text); background: var(--paper); box-shadow: 0 1px 4px #12254624; }
 .studio-body, .studio-draft, .studio-manage { display: grid; gap: 14px; grid-template-columns: minmax(0,1fr); }

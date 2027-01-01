@@ -177,7 +177,7 @@ async fn participant() -> Result<()> {
                     peers.as_ref().unwrap().update(state.pairs, state.publications, state.files, state.watch_bytes).await?;
                     if let Some(room) = room.filter(|_| !browsing) {
                         send(&mut socket, Command::Browse { room_id: room.id.clone(), active: true }).await?;
-                        send(&mut socket, Command::Voice { room_id: room.id.clone(), joined: true, muted: true, deafened: false }).await?;
+                        send(&mut socket, Command::Voice { studio: None, settings_only: false, room_id: room.id.clone(), joined: true, muted: true, deafened: false }).await?;
                         browsing = true;
                     }
                 }

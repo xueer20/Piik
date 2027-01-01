@@ -319,6 +319,7 @@ mod tests {
             screen: None, kind: Kind::Voice, audience: vec![], paused: false, video_settings: None,
         });
         original.voice.push(VoiceInfo {
+            studio: None,
             session_id: id(2), room_id: "room".into(), muted: false, deafened: false,
         });
         let mut renamed = original.clone();

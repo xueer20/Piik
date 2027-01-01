@@ -329,7 +329,7 @@ export function useChannel(initialSession?: ChannelSession, onInvitationRefused?
     inputPolicy: session.inputPolicy, inputDecide: session.inputDecide, inputSimultaneous: session.inputSimultaneous, inputShortcut: session.inputShortcut,
     joinVoice: session.joinVoice, leaveVoice: session.leaveVoice, setMuted: session.setMuted, canUnmute: session.canUnmute,
     toggleVoiceShortcut: session.toggleVoiceShortcut, voiceMicrophonePending: session.voiceMicrophonePending, voiceBusy: session.voiceBusy, pendingVoiceReadmission: session.pendingVoiceReadmission,
-    voiceActivity: session.voiceActivity, voicePlaybackObservation: session.voicePlaybackObservation,
+    voiceActivity: session.voiceActivity, syncStudio: session.syncStudio, repairMember: session.repairMember, voicePlaybackObservation: session.voicePlaybackObservation,
     setInputVolume: session.setInputVolume, setListeningVolume: session.setListeningVolume,
     microphones: session.microphones, configureVoiceInput: session.configureVoiceInput,
     setMicrophoneMode: session.setMicrophoneMode, setActivationThreshold: session.setActivationThreshold,

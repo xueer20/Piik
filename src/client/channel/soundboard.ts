@@ -1,3 +1,4 @@
+import { mix, onMix } from "./studio";
 import type { ChannelCommand, DomainReplyResult as ChannelReply, SoundboardSound } from "./protocol";
 
 /** Mirrors the Core's SOUNDBOARD_AUDIO_BYTES: the largest clip a member may upload. */
@@ -116,6 +117,7 @@ export class Soundboard {
   reconcile(rooms: Set<string>): void {
     if (rooms.size && !this.audible.size && this.state.volume) void loadPresets();
     this.audible = rooms;
+    for (const [room, stop] of this.cues) if (!rooms.has(room)) stop();
     for (const [room, player] of this.players) if (!rooms.has(room)) player.stop();
   }
 
@@ -240,9 +242,11 @@ export class Soundboard {
     this.players.get(roomId)?.stop();
     this.update({ lastPlay: event });
     if (!this.state.volume) return;
+    let unmix: (() => void) | undefined;
     const player: { element?: HTMLAudioElement; stop(): void } = {
       stop: () => {
         if (this.players.get(roomId) !== player) return;
+        unmix?.();
         this.players.delete(roomId);
         if (player.element) {
           player.element.pause();
@@ -261,7 +265,9 @@ export class Soundboard {
       };
       if (!bytes) return fail("soundboard_unavailable");
       const element = player.element = new Audio(URL.createObjectURL(new Blob([bytes.slice()], { type: "audio/mpeg" })));
-      element.volume = this.state.volume;
+      const levels = () => { element.volume = this.state.volume * mix("effects"); };
+      levels();
+      unmix = onMix(levels);
       element.addEventListener("ended", player.stop, { once: true });
       element.addEventListener("error", () => fail("soundboard.invalidAudio"), { once: true });
       this.update({ playing: true });
@@ -274,9 +280,33 @@ export class Soundboard {
     saveVolume(next);
     for (const player of this.players.values()) {
       if (!next) player.stop();
-      else if (player.element) player.element.volume = next;
+      else if (player.element) player.element.volume = next * mix("effects");
     }
     this.update({ volume: next });
+  }
+
+  private readonly cues = new Map<string, () => void>();
+  async cue(roomId: string, id: string, volume: number, local = false): Promise<void> {
+    if (!volume || (!local && !this.audible.has(roomId))) return;
+    const bytes = await this.audioBytes(roomId, id);
+    if (!bytes || (!local && !this.audible.has(roomId))) return;
+    this.cues.get(roomId)?.();
+    const audio = new Audio(URL.createObjectURL(new Blob([bytes.slice()], { type: "audio/mpeg" })));
+    const update = () => { audio.volume = volume * mix("cues"); };
+    update();
+    const release = onMix(update);
+    const stop = () => {
+      if (this.cues.get(roomId) !== stop) return;
+      this.cues.delete(roomId);
+      clearTimeout(timer);
+      audio.pause();
+      release();
+      URL.revokeObjectURL(audio.src);
+    };
+    const timer = setTimeout(stop, 10500);
+    this.cues.set(roomId, stop);
+    audio.onended = audio.onerror = stop;
+    await audio.play().catch(stop);
   }
 
   private audioKey(roomId: string, id: string): string {

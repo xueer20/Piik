@@ -1,3 +1,4 @@
+
 import type { ReceiverObservation } from "./media";
 import type { DiagnosticTarget } from "../lib/linked-diagnostic";
 import type {} from "../ui/native-window";
@@ -590,6 +591,7 @@ export class ChannelApp {
   private pendingSources?: { reading: AbortController; result: Promise<NativeCaptureSources>; readers: number };
   private readonly roomHosting: NativeRoomHosting;
   private pages = new Map<string, AppPage>();
+  readonly build?: string;
   readonly port: number;
   readonly pagePlayer: boolean;
   readonly canManageSiteAddress: boolean;
@@ -645,6 +647,7 @@ export class ChannelApp {
 
   constructor(health: AppHealth, channelId: string, userId: string, credential: string, name: string,
     private readonly handlers: ChannelAppHandlers) {
+    this.build = health.version;
     this.port = health.port;
     this.diagnosticTarget = { port: this.port, signal: this.lifetime.signal };
     this.pagePlayer = health.pagePlayer === true;

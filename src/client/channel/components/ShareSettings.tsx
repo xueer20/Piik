@@ -116,8 +116,17 @@ export function ShareSettings({ share, id, tab, source, connection }: {
   const audioBitrate = sourceAudio?.bitrate ?? screenAudioBitrate(quality.maxAudioBitrate);
   return <SharingSettings id={id} tab={tab} source={source}
     busy={qualityPending || microphonePending || encodingBusy} connection={connection}
-    presets={<QualityPresets selected={matchingQualityProfileId(quality)} disabled={qualityDisabled} busy={qualityPending}
-      onSelect={preset => setQuality({ ...QUALITY_PROFILES[preset], maxAudioBitrate: quality.maxAudioBitrate })} />}
+    presets={<><div className="studio-presets" role="group" aria-label="画质预设">
+      {([["流畅", 1280, 720, 30, 2], ["均衡", 1920, 1080, 30, 5], ["高清", 1920, 1080, 60, 8],
+        ["原画", 3840, 2160, 60, 24]] as const).map(([label,width,height,fps,rate]) =>
+          <button type="button" key={label} disabled={qualityDisabled || qualityPending}
+            title={height + "p · " + fps + " FPS · " + rate + " Mbps 上限"}
+            aria-pressed={quality.resolution.height === height && quality.maxFramerate === fps && quality.maxBitrate === rate*1000000}
+            onClick={() => setQuality({ ...quality, resolution: {width,height}, maxFramerate:fps, maxBitrate:rate*1000000,
+              degradationPreference: label === "原画" ? "maintain-resolution" : label === "流畅" ? "maintain-framerate" : "balanced" })}>
+            {label}</button>)}
+    </div><QualityPresets selected={matchingQualityProfileId(quality)} disabled={qualityDisabled} busy={qualityPending}
+      onSelect={preset => setQuality({ ...QUALITY_PROFILES[preset], maxAudioBitrate: quality.maxAudioBitrate })} /></>}
     pictureSummary={<PictureSettingsSummary value={screenQuality?.applied ?? quality} />}
     picture={<>{canChoosePreference && <PicturePreferenceControl value={quality.degradationPreference} disabled={qualityDisabled || qualityPending}
       onChange={degradationPreference => setQuality({ ...quality, degradationPreference })} />}

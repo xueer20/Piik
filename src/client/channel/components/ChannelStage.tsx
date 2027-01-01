@@ -1,3 +1,4 @@
+import { mix, onMix } from "../studio";
 import { useElementLayout } from "../../lib/use-element-size";
 import { hasPeerTransport } from "../../webrtc/availability";
 import { channelErrorPresentation } from "../../ui/error-presentation";
@@ -271,9 +272,21 @@ export function MusicPlayer({ stream, label }: { stream: MediaStream; label: str
     const element = ref.current;
     if (!element) return;
     element.srcObject = stream;
+    let local = 1;
+    let applied = -1;
+    const update = () => {
+      applied = Math.min(1, local * mix("music"));
+      element.volume = applied;
+    };
+    const volume = () => {
+      if (element.volume !== applied) { local = element.volume; update(); }
+    };
+    update();
+    const unsubscribe = onMix(update);
+    element.addEventListener("volumechange", volume);
     // Keep native controls available if autoplay requires a user gesture.
     void element.play().catch(() => {});
-    return () => { element.srcObject = null; };
+    return () => { unsubscribe(); element.removeEventListener("volumechange", volume); element.srcObject = null; };
   }, [stream]);
   return <audio ref={ref} autoPlay controls aria-label={label} />;
 }

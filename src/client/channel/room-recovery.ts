@@ -14,7 +14,8 @@ function answers(room: ChannelRoom | undefined): boolean {
 }
 
 /** Each session has one voice per room. Its publication ID changes with the writer. */
-export function voiceKey({ roomId, sessionId }: Pick<Source, "roomId" | "sessionId">): string {
+export function voiceKey({ roomId, sessionId, source }: Pick<Source, "roomId" | "sessionId"> & {source?: {audioOnly?: boolean; kind: string}}): string {
+  if (source?.audioOnly || source?.kind === "music") return "music/" + roomId + "/" + sessionId;
   return `${roomId}/${sessionId}`;
 }
 

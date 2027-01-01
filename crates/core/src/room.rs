@@ -317,9 +317,22 @@ impl RoomRuntime {
             Command::Voice {
                 joined,
                 muted,
-                deafened,
-                ..
-            } => self.set_voice(member, session, joined, muted, deafened)?,
+                deafened, studio, settings_only, ..
+            } => {
+                if studio.as_ref().is_some_and(|s| s.build.len() > 48 ||
+                    !s.build.bytes().all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b))) {
+                    return Err("invalid_request");
+                }
+                if settings_only {
+                    self.authorize(member, RoomPermission::Read)?;
+                    if !self.voice_joined(session) { return Err("voice_not_joined"); }
+                } else {
+                    self.set_voice(member, session, joined, muted, deafened)?;
+                }
+                if let Some(info) = self.activity.get_mut(&session).and_then(|a| a.voice.as_mut()) {
+                    info.studio = studio;
+                }
+            },
             _ => return Err("invalid_room_command"),
         }
         Ok(op)
@@ -1577,6 +1590,7 @@ impl RoomRuntime {
     ) -> Result<(), &'static str> {
         self.authorize(member, RoomPermission::Read)?;
         self.activity.entry(session).or_default().voice = joined.then(|| VoiceInfo {
+            studio: None,
             session_id: session,
             room_id: self.policy.id.clone(),
             muted,
@@ -1805,7 +1819,22 @@ impl RoomRuntime {
             if repair_due {
                 publication.retry_required(subscribers, &connected);
             }
-            let mode = policy.media(publication.info.kind);
+            // Preferences belong to the sender. Respect mandatory service policy.
+            use crate::wire::AudioRoute;
+            use crate::host::TransitMode;
+            let sender = publication.info.session_id;
+            let page = self.helpers.get(&sender).copied().unwrap_or(sender);
+            let owner = self.activity.get(&sender).and_then(|a| a.voice.as_ref())
+                .or_else(|| self.activity.get(&page).and_then(|a| a.voice.as_ref()));
+            let index = if publication.info.is_music_share() { 1 }
+                else if publication.info.kind == Kind::Screen { 2 } else { 0 };
+            let preference = owner.and_then(|v| v.studio.as_ref()).map(|s| s.routes[index]);
+            let mode = match (policy.media(publication.info.kind), preference) {
+                (TransitMode::Auto, Some(AudioRoute::Direct)) => TransitMode::Off,
+                (TransitMode::Auto, Some(AudioRoute::Relay)) => TransitMode::Required,
+                (TransitMode::Auto, Some(AudioRoute::Stable)) if service.is_some() => TransitMode::Required,
+                (mode, _) => mode,
+            };
             let mut screen_limits = limits.for_kind(mode)
                 .for_publication(&self.helpers, subscribers, &publication.info, endpoints);
             let scope = screen_limits.activity_scope;
@@ -3705,7 +3734,7 @@ mod tests {
                 host.dispatch(input.clone()).unwrap();
                 host.finish(None).unwrap().projection
             };
-            let join = || Command::Voice { room_id: "friends".into(), joined: true, muted: false, deafened: false };
+            let join = || Command::Voice { studio: None, settings_only: false, room_id: "friends".into(), joined: true, muted: false, deafened: false };
             command(source, join());
             command(relay, join());
             command(source, Command::Publish { publication: PublicationInput {
