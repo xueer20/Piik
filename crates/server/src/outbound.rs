@@ -167,13 +167,13 @@ mod tests {
     #[tokio::test]
     async fn outbound_client_uses_socks5h_proxy_verifies_target_tls_and_bypasses_loopback() {
         if let Ok(ca_hex) = std::env::var("PIIK_TEST_SOCKS_CA_HEX") {
-            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+            let _ = rustls::crypto::ring::default_provider().install_default();
             let ca_der: Vec<u8> = (0..ca_hex.len())
                 .step_by(2)
                 .map(|i| u8::from_str_radix(&ca_hex[i..i + 2], 16).unwrap())
                 .collect();
             let direct_url = std::env::var("PIIK_TEST_SOCKS_DIRECT_URL").unwrap();
-            let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+            let provider = Arc::new(rustls::crypto::ring::default_provider());
             let mut roots = rustls::RootCertStore::empty();
             roots.add(rustls::pki_types::CertificateDer::from(ca_der)).unwrap();
             let mut tls = rustls::ClientConfig::builder_with_provider(provider)
@@ -224,7 +224,7 @@ mod tests {
             return;
         }
 
-        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
         let mut ca_params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
         ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
         let ca_key = rcgen::KeyPair::generate().unwrap();

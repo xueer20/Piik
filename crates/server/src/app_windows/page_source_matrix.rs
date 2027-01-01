@@ -53,7 +53,7 @@ fn playlist_header() -> [(axum::http::HeaderName, HeaderValue); 1] {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 #[ignore = "opens WebView2 windows on an interactive Windows desktop"]
 async fn native_source_matrix() {
-    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let (_fixture, base) = fixture_server(routes(Router::new()));
     let profile = tempfile::tempdir().unwrap();
     let mut target = EventLoopBuilder::<ServiceEvent>::with_user_event()
@@ -66,12 +66,8 @@ async fn native_source_matrix() {
     let proxy = target.create_proxy();
     let (outgoing, mut events) = mpsc::channel(64);
     let connection = Arc::new(page::Connection::new(
-        Some(Arc::new(move |command| {
-            proxy
-                .send_event(ServiceEvent::PageCommand(Arc::new(std::sync::Mutex::new(
-                    Some(command),
-                ))))
-                .is_ok()
+        Some(Arc::new(move |command: page::Command| {
+            proxy.send_event(ServiceEvent::PageCommand(command.into())).is_ok()
         })),
         outgoing,
     ));
@@ -111,9 +107,8 @@ async fn native_source_matrix() {
     target.run_return(|event, target, flow| {
         match event {
             Event::UserEvent(ServiceEvent::PageCommand(command)) => {
-                if let Some(command) = command.lock().unwrap().take() {
-                    pages.command(command, target, proxy.clone());
-                }
+                let Some(command) = command.take() else { return };
+                pages.command(command, target, proxy.clone());
                 for page in pages.pages.values() {
                     windows.insert(page.views.borrow()[&page.root].window.id());
                 }

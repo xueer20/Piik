@@ -4,7 +4,7 @@ use rustls::{
         danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
         WebPkiServerVerifier,
     },
-    crypto::CryptoProvider,
+    crypto::{ring, CryptoProvider},
     pki_types::{CertificateDer, ServerName, UnixTime},
     CertificateError, ClientConfig, DigitallySignedStruct, Error, RootCertStore, SignatureScheme,
 };
@@ -81,7 +81,7 @@ fn platform_verifier() -> anyhow::Result<(Arc<CryptoProvider>, Arc<dyn ServerCer
     if let Some(cached) = CACHED.lock().unwrap().as_ref() {
         return Ok(cached.clone());
     }
-    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let provider = Arc::new(ring::default_provider());
     #[cfg(target_os = "android")]
     let platform: Arc<dyn ServerCertVerifier> =
         piik_native::proxy::android_platform_verifier(provider.clone())?;
