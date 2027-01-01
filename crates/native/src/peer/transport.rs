@@ -144,6 +144,9 @@ fn ipv6_host_candidates(
             || flags.duplicated
             || ip.is_loopback()
             || ip.is_unicast_link_local()
+            // Teredo (RFC 4380) can pass small ICE checks but reject media
+            // datagrams on its 1280-byte tunnel. Keep native IPv6 and IPv4.
+            || (ip.segments()[0] == 0x2001 && ip.segments()[1] == 0)
             || ip.segments()[0] & 0xffc0 == 0xfec0
             || ip.to_ipv4().is_some()
         {

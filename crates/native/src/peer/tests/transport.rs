@@ -2601,6 +2601,8 @@ fn wildcard_candidates_ignore_unusable_interfaces_without_losing_valid_paths() -
         "fe80::1",
         "ff02::1",
         "fec0::1",
+        "2001:0:1234::1",
+        "2001:db8::1",
         "::192.0.2.10",
         "::ffff:192.0.2.10",
         "fd00::1",
@@ -2626,7 +2628,7 @@ fn wildcard_candidates_ignore_unusable_interfaces_without_losing_valid_paths() -
     );
     assert_eq!(
         v6.iter().map(Candidate::addr).collect::<Vec<_>>(),
-        vec!["[fd00::1]:42000".parse::<SocketAddr>()?]
+        vec!["[2001:db8::1]:42000".parse::<SocketAddr>()?, "[fd00::1]:42000".parse()?]
     );
     let explicit = "127.0.0.1:42000".parse()?;
     assert_eq!(
