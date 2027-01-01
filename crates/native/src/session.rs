@@ -19,7 +19,7 @@ use piik_core::{
 use piik_core::{
     host::{NewRoom, RoomResult, RoomSummary},
     wire::{
-        Command, Event, Kind, PublicationInput, ReplyResult, Room, RoomAccess, RoomDelivery, Snapshot,
+        Command, Event, Kind, PublicationInput, ReplyResult, Room, RoomAccess, RoomDelivery, ScreenSource, Snapshot,
         VideoSettings,
     },
     RoomState, PRODUCT_VERSION,
@@ -347,9 +347,12 @@ impl RoomTurns {
     ) -> Result<()> {
         // A room can recover a committed Publish after its caller has retired.
         // Only a real producer or its current request owns that screen.
+        // An audio-only share keeps the voice family, but retires with its capture.
         let screens: Vec<_> = self.snapshot.borrow().iter()
             .flat_map(|state| &state.publications)
-            .filter(|p| p.session_id == self.local && p.kind == Kind::Screen
+            .filter(|p| p.session_id == self.local
+                && (p.kind == Kind::Screen || (p.kind == Kind::Voice
+                    && p.screen.as_ref().is_some_and(|screen| screen.source.audio_only == Some(true))))
                 && !pending.values().any(|request| request.publication_id() == p.id))
             .map(|p| p.id)
             .collect();
@@ -2821,13 +2824,21 @@ impl Session {
             let _ = request.result.send(Err("capture_unavailable".into()));
             return Ok(());
         }
+        // An audio-only share (device or application sound) is the room's music:
+        // it publishes in the voice family, marked by its audio-only source.
+        let audio_only = live.await_peer(&self.pending_captures, socket, |peers| {
+            peers.capture_audio_only(request.capture_id)
+        }).await?;
+        let kind = if audio_only { Kind::Voice } else { Kind::Screen };
         // A retaining lease only skips Publish when its publication already exists;
         // audio-only shares own no picture worker yet still publish fresh.
         let publication_exists = live.room.snapshot.borrow().as_ref().is_some_and(|state| {
             state.publications.iter().any(|p| {
                 p.id == request.scope.publication_id
                     && p.session_id == live.session
-                    && p.kind == Kind::Screen
+                    && (p.kind == kind
+                        || (audio_only && p.kind == Kind::Voice
+                            && p.screen.as_ref().is_some_and(|screen| screen.source.audio_only == Some(true))))
             })
         });
         if request.retaining && publication_exists {
@@ -2844,10 +2855,19 @@ impl Session {
             Command::Publish {
                 publication: PublicationInput {
                     previous_id: None,
-                    source: Some(Default::default()),
+                    source: Some(if audio_only {
+                        ScreenSource {
+                            kind: piik_core::wire::ScreenSourceKind::screen(),
+                            name: None,
+                            audio_only: Some(true),
+                            app: None,
+                        }
+                    } else {
+                        Default::default()
+                    }),
                     id: request.scope.publication_id,
                     room_id: request.scope.room_id.clone(),
-                    kind: Kind::Screen,
+                    kind,
                     video_settings: request.video_settings,
                 },
             }
@@ -2943,7 +2963,9 @@ impl Session {
                     publication.id == request.scope.publication_id
                         && publication.room_id == request.scope.room_id
                         && publication.session_id == live.session
-                        && publication.kind == Kind::Screen
+                        && (publication.kind == Kind::Screen || (publication.kind == Kind::Voice
+                            && publication.screen.as_ref()
+                                .is_some_and(|screen| screen.source.audio_only == Some(true))))
                 })
         });
         if !owned {
@@ -2960,14 +2982,22 @@ impl Session {
         // A previous edit may already be acknowledged but not yet projected here.
         // In particular, never suppress a rollback against that older snapshot.
         if request.result.is_closed() { return Ok(()); }
+        // An audio-only share carries no picture: its voice publication keeps the
+        // settings it published with, and a video edit cannot change them.
+        let voice = live.room.snapshot.borrow().as_ref().is_some_and(|state| {
+            state.publications.iter().any(|publication| {
+                publication.id == request.scope.publication_id
+                    && publication.kind == Kind::Voice
+            })
+        });
         let command = Command::Publish {
             publication: PublicationInput {
                 previous_id: None,
                 source: None,
                 id: request.scope.publication_id,
                 room_id: request.scope.room_id.clone(),
-                kind: Kind::Screen,
-                video_settings: Some(request.settings),
+                kind: if voice { Kind::Voice } else { Kind::Screen },
+                video_settings: if voice { None } else { Some(request.settings) },
             },
         };
         self.send_capture_command(request.scope, request.result, command, socket)
@@ -3005,7 +3035,10 @@ impl Session {
                     publication.id == publication_id
                         && publication.room_id == request.scope.room_id
                         && publication.session_id == live.session
-                        && matches!(publication.kind, Kind::Screen)
+                        && (matches!(publication.kind, Kind::Screen)
+                            || (publication.kind == Kind::Voice
+                                && publication.screen.as_ref()
+                                    .is_some_and(|screen| screen.source.audio_only == Some(true))))
                 })
                 .cloned()
         });
@@ -3022,6 +3055,9 @@ impl Session {
         // The producer is committed. Metadata follows the normal room projection;
         // reporting failure must never roll back or cancel that producer.
         if let Some(source) = source {
+            // Republish under the publication's own kind: an audio-only share keeps
+            // the voice family its first publish established.
+            let kind = publication.kind;
             write(
                 socket,
                 &Command::Publish {
@@ -3029,7 +3065,7 @@ impl Session {
                         previous_id: None,
                         id: publication_id,
                         room_id: request.scope.room_id,
-                        kind: Kind::Screen,
+                        kind,
                         video_settings,
                         source: Some(source),
                     },
@@ -3436,7 +3472,9 @@ impl Session {
         if let Some(live) = self.live.as_ref().filter(|_| admitted) {
             impact.rooms = live.room.rooms.values().any(|slot| slot.binding().is_some());
             impact.sharing = live.room.snapshot.borrow().as_ref().is_some_and(|state|
-                state.publications.iter().any(|p| p.session_id == live.session && p.kind == Kind::Screen));
+                state.publications.iter().any(|p| p.session_id == live.session
+                    && (p.kind == Kind::Screen || (p.kind == Kind::Voice
+                        && p.screen.as_ref().is_some_and(|screen| screen.source.audio_only == Some(true))))));
         }
         #[cfg(feature = "capture")]
         { impact.sharing |= self.retained.is_sharing(); }
@@ -4122,7 +4160,8 @@ impl Session {
             let binding = capture_binding(&state, &desired.room_id);
             if entered && binding.is_none() { continue; }
             let current = state.publications.iter().find(|p| p.id == desired.id && p.room_id == desired.room_id
-                && p.session_id == live.session && p.kind == Kind::Screen);
+                && p.session_id == live.session && (p.kind == Kind::Screen || (p.kind == Kind::Voice
+                    && p.screen.as_ref().is_some_and(|screen| screen.source.audio_only == Some(true)))));
             let screen = desired.screen.as_ref().ok_or_else(|| anyhow!("invalid_screen_publication"))?;
             let (step, command) = if !entered {
                 (RestoreCaptureStep::Enter, Command::EnterRoom { room_id: desired.room_id.clone(), password: None, invite_key: None })
@@ -4131,7 +4170,7 @@ impl Session {
             } else if !confirmed && current.is_none_or(|p| p.video_settings != desired.video_settings) {
                 (RestoreCaptureStep::Publish, Command::Publish { publication: PublicationInput {
                     previous_id: if current.is_none() { previous_id } else { None },
-                    id: desired.id, room_id: desired.room_id.clone(), kind: Kind::Screen,
+                    id: desired.id, room_id: desired.room_id.clone(), kind: desired.kind,
                     source: Some(screen.source.clone()), video_settings: desired.video_settings,
                 } })
             } else {

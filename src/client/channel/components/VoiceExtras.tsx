@@ -8,6 +8,7 @@ import type { ChannelController } from "../types";
 import type { ChannelPublication } from "../protocol";
 import type { NativeMusicApp, NativeCaptureTarget } from "../../native/wire";
 import { musicNowPlaying } from "../listen-together";
+import { MusicPlayer } from "./ChannelStage";
 import "./voice-extras.css";
 
 function errorCode(error: unknown): string {
@@ -15,6 +16,9 @@ function errorCode(error: unknown): string {
 }
 
 type ScreenPublication = Extract<ChannelPublication, { kind: "screen" }>;
+/** The room's music share: an audio-only source, in the voice family or on a legacy screen. */
+type MusicPublication = ScreenPublication | Extract<ChannelPublication, { kind: "voice" }>;
+const isMusicShare = (value: ChannelPublication): value is MusicPublication => value.source?.audioOnly === true;
 
 function userLabel(channel: ChannelController, userId: string, fallback: string): string {
   return channel.state?.users.find(user => user.id === userId)?.name ?? (channel.self?.id === userId ? channel.self.name : fallback);
@@ -58,8 +62,13 @@ export function VoiceExtras({ channel, roomId, compact = false }: RoomProps & { 
   const target = current?.roomId ?? "";
   const name = (value: string) => channel.state?.channel.rooms.find(r => r.id === value)?.name ?? t("studio.room");
   const clips = useSyncExternalStore(channel.soundboard.subscribe, channel.soundboard.getSnapshot, channel.soundboard.getSnapshot);
-  const own = channel.state?.publications.find((p): p is ScreenPublication =>
-    p.kind === "screen" && !!p.source.audioOnly && channel.ownedScreens.has(p.id));
+  const own = channel.state?.publications.find((p): p is MusicPublication =>
+    isMusicShare(p) && channel.ownedScreens.has(p.id));
+  // The voice family's music share plays from here, and stays mounted while the
+  // panel stands closed, so the room's music never stops with the popover.
+  const heard = current?.deafened ? [] : (channel.state?.publications.filter((p): p is MusicPublication =>
+    isMusicShare(p) && p.kind === "voice" && p.roomId === target && !channel.ownedScreens.has(p.id)
+    && channel.streams.has(p.id)) ?? []);
   const modes: Panel[] = ["music", "soundboard"];
   return <>
     <span className="studio-launch" data-compact={compact || undefined} ref={anchor}>
@@ -79,6 +88,11 @@ export function VoiceExtras({ channel, roomId, compact = false }: RoomProps & { 
             }}/>;
         })}
     </span>
+    {heard.map(p => {
+      const stream = channel.streams.get(p.id);
+      return stream && <MusicPlayer key={p.id} stream={stream}
+        label={p.title || p.source?.app || t("music.system")}/>;
+    })}
     <TitledCard id={id} className="studio" anchor={anchor}
       placement={{ side: "above", align: "start", maxHeight: 610, minVisibleHeight: 208 }}
       onOpenChange={setOpen} label={name(target)}
@@ -103,7 +117,7 @@ export function VoiceExtras({ channel, roomId, compact = false }: RoomProps & { 
 }
 
 function MusicRoom({ channel, roomId, own, roomName }: RoomProps & {
-  own?: ScreenPublication; roomName: (room: string) => string;
+  own?: MusicPublication; roomName: (room: string) => string;
 }) {
   const { t } = useCopy();
   const [apps, setApps] = useState<NativeMusicApp[]>([]);
@@ -140,10 +154,10 @@ function MusicRoom({ channel, roomId, own, roomName }: RoomProps & {
   const device: NativeCaptureTarget = { kind: "device", sourceId: "0", title: t("music.system") };
   const target = system ? device : selected?.target;
   const playing = !!own || !!selected?.playing;
-  const source = own ? own.source.app || t("music.system") : system ? device.title : selected?.label;
-  const track = own ? own.title : selected?.playing ? musicNowPlaying(selected) : null;
-  const remote = channel.state?.publications.filter((p): p is ScreenPublication =>
-    p.kind === "screen" && !!p.source.audioOnly && p.roomId === roomId && !channel.ownedScreens.has(p.id)) ?? [];
+  const source = own ? own.source?.app || t("music.system") : system ? device.title : selected?.label;
+  const track = own ? own.title ?? null : selected?.playing ? musicNowPlaying(selected) : null;
+  const remote = channel.state?.publications.filter((p): p is MusicPublication =>
+    isMusicShare(p) && p.roomId === roomId && !channel.ownedScreens.has(p.id)) ?? [];
   const act = async () => {
     setBusy(true); setError(false);
     try {
@@ -161,12 +175,13 @@ function MusicRoom({ channel, roomId, own, roomName }: RoomProps & {
   return <>
     {remote.map(p => {
       const subscribed = channel.state?.subscriptions.includes(p.id);
+      // A voice-family music share subscribes on its own; a legacy screen share keeps its watch button.
       return <div key={p.id} className="studio-guest">
-      <Glyph name="headphones" size={20}/><div><strong>{p.title || p.source.app || t("music.system")}</strong>
+      <Glyph name="headphones" size={20}/><div><strong>{p.title || p.source?.app || t("music.system")}</strong>
         <small>{userLabel(channel, p.userId, t("music.someone"))} · {t("studio.live")}</small></div>
-      <Btn size="compact" icon={subscribed ? "headphonesOff" : "headphones"} title={subscribed ? "studio.leave" : "voice.listening.short"}
+      {p.kind === "screen" && <Btn size="compact" icon={subscribed ? "headphonesOff" : "headphones"} title={subscribed ? "studio.leave" : "voice.listening.short"}
         disabled={!subscribed && channel.state?.voice.some(v => v.sessionId === channel.sessionId && v.roomId === roomId && v.deafened)}
-        onClick={() => void (subscribed ? channel.unwatch(p.id) : channel.watch(p.id)).catch(() => setError(true))}/>
+        onClick={() => void (subscribed ? channel.unwatch(p.id) : channel.watch(p.id)).catch(() => setError(true))}/>}
     </div>})}
     {(own || status === "ready") ? <>
       <section className="studio-deck" data-live={!!own}>

@@ -255,7 +255,8 @@ impl Driver {
                     .get(&scope.publication_id)
                     .is_some_and(|p| p.session_id == self.session
                         && p.room_id == scope.room_id
-                        && p.kind == Kind::Screen),
+                        && (p.kind == Kind::Screen || (p.kind == Kind::Voice
+                            && p.screen.as_ref().is_some_and(|screen| screen.source.audio_only == Some(true))))),
             "publication_unavailable"
         );
         let mut held = {

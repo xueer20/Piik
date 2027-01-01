@@ -49,8 +49,9 @@ export function roomVoiceCandidates(state: ChannelSnapshot, sessionId: string | 
   const self = members.find(voice => voice.sessionId === sessionId);
   if (!self || self.deafened) return [];
   const speakers = new Set(members.filter(voice => voice.sessionId !== sessionId && !voice.muted).map(voice => voice.sessionId));
+  // The room's music share rides the voice family but is not a microphone voice.
   return state.publications.filter(publication => publication.kind === "voice" && publication.roomId === roomId
-    && !publication.paused && speakers.has(publication.sessionId));
+    && publication.source?.audioOnly !== true && !publication.paused && speakers.has(publication.sessionId));
 }
 
 /** The voices this listener asked for and does not hear yet. A room's connecting line is about the first of them. */

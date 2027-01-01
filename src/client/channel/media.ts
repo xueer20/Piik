@@ -1298,7 +1298,9 @@ export class ChannelMedia {
           }
           break;
         }
-        outgoing.set(flow.id, { kind: publication.kind, audioOnly: publication.kind === "screen" && publication.source?.audioOnly, stream: stream ?? null, pendingInput,
+        // An audio-only source marks a picture-free share in either family: the
+        // voice family's music share and a legacy screen share alike.
+        outgoing.set(flow.id, { kind: publication.kind, audioOnly: publication.source?.audioOnly === true, stream: stream ?? null, pendingInput,
           voice: publication.kind === "voice" ? voiceKey(publication) : undefined,
           profile, fixedVideoCodec: flow.inputFlowId !== null,
           audioBitrate: local?.profile?.maxAudioBitrate, codec, paused: local?.paused ?? publication.paused,

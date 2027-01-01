@@ -106,7 +106,8 @@ const publicationBaseSchema = z.object({
 });
 export const publicationSchema = z.preprocess(readPredecessor, z.discriminatedUnion("kind", [
   publicationBaseSchema.extend({ kind: z.literal("screen"), predecessor: viewSourceSchema.optional(), directLimit: z.uint32().optional(), videoSettings: videoSettingsSchema.optional(), source: screenSourceSchema, title: z.string().nullable() }),
-  publicationBaseSchema.extend({ kind: z.literal("voice"), directLimit: z.never().optional(), videoSettings: z.never().optional(), source: z.never().optional(), title: z.never().optional(), audience: z.array(z.never()).max(0) }),
+  // A voice publication carries its audio-only source when it is the room's music share.
+  publicationBaseSchema.extend({ kind: z.literal("voice"), directLimit: z.never().optional(), videoSettings: z.never().optional(), source: screenSourceSchema.optional(), title: z.string().nullable().optional(), audience: z.array(z.never()).max(0) }),
 ]));
 // RFC 6838 section 4.2 type/subtype names. Inline renditions have their own decoder contract.
 export const attachmentMediaTypeSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9!#$&^_.+\-]{0,126}\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+\-]{0,126}$/);

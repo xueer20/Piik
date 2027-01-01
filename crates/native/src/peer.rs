@@ -698,6 +698,7 @@ enum Input {
     ),
     CommitCapture(Uuid, CaptureLifetime, bool, oneshot::Sender<Result<CaptureInput>>),
     CaptureCurrent(Uuid, bool, oneshot::Sender<bool>),
+    CaptureAudioOnly(Uuid, oneshot::Sender<bool>),
 }
 pub(crate) enum VideoReadFailure {
     Unsupported(RtpCodec),
@@ -1491,6 +1492,9 @@ impl NativePeers {
                         Turn::Input(Input::CaptureCurrent(id, selected, done)) => {
                             let _ = done.send(d.capture_current(id, selected));
                         }
+                        Turn::Input(Input::CaptureAudioOnly(id, done)) => {
+                            let _ = done.send(d.capture_audio_only(id));
+                        }
                         Turn::Input(Input::Signal(id, signal, done)) => {
                             if let Err(error) = d.signal(id, signal).await {
                                 log::warn!("Native pair signaling failed: {error}");
@@ -1704,6 +1708,14 @@ impl NativePeers {
         let (tx, rx) = oneshot::channel();
         self.input
             .send(Input::CaptureCurrent(id, selected, tx))
+            .await?;
+        Ok(rx.await?)
+    }
+    /// Whether this capture is an audio-only share (device or application sound).
+    pub async fn capture_audio_only(&self, id: Uuid) -> Result<bool> {
+        let (tx, rx) = oneshot::channel();
+        self.input
+            .send(Input::CaptureAudioOnly(id, tx))
             .await?;
         Ok(rx.await?)
     }
@@ -2714,6 +2726,18 @@ impl Driver {
         #[cfg(not(feature = "capture"))]
         {
             let _ = (id, selected);
+            false
+        }
+    }
+
+    fn capture_audio_only(&self, id: Uuid) -> bool {
+        #[cfg(feature = "capture")]
+        return self.audio_only_shares.contains_key(&id)
+            // An audio-only lease names its publication as producer: later edits arrive by that id.
+            || self.audio_only_shares.values().any(|(publication, _)| *publication == id);
+        #[cfg(not(feature = "capture"))]
+        {
+            let _ = id;
             false
         }
     }

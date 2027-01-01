@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
 import { SourceViewing, type SourceViewingPort } from "../src/client/channel/source-viewing";
+import { receivedVoicePublications } from "../src/client/channel/presentation";
+import { roomVoiceCandidates } from "../src/client/channel/use-voice-playback";
 import type { ChannelSnapshot } from "../src/client/channel/protocol";
 
 interface Recorded { type: string; publicationId: string; enabled: boolean }
@@ -12,6 +14,19 @@ function screenPublication(id: string, userId: string, audioOnly: boolean | unde
   return {
     id, kind: "screen", roomId: "room", userId,
     source: { kind: "screen", title: "sound", ...(audioOnly === undefined ? {} : { audioOnly }) },
+  } as unknown as ChannelSnapshot["publications"][number];
+}
+
+/** The room's music share in the voice family: an audio-only source, no microphone. */
+function musicPublication(id: string, userId: string, sessionId: string) {
+  return { id, kind: "voice", roomId: "room", userId, sessionId, paused: false, audience: [],
+    source: { kind: "screen", name: null, audioOnly: true, app: "music" },
+  } as unknown as ChannelSnapshot["publications"][number];
+}
+
+function micPublication(id: string, userId: string, sessionId: string) {
+  return { id, kind: "voice", roomId: "room", userId, sessionId, paused: false, audience: [],
+    source: { kind: "voice" },
   } as unknown as ChannelSnapshot["publications"][number];
 }
 
@@ -125,4 +140,26 @@ test("auto-listening skips the publishing session and retries a rejected opening
   reconcile();
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(requests).toEqual([{ type: "subscribe", publicationId: "other", enabled: true }]);
+});
+
+test("a voice-family music share never enters the screen viewer path", async () => {
+  const { viewing, requests } = harness("me");
+  const snapshot = state([voicePublication("voice-1", "me"), musicPublication("music-1", "other", "z")]);
+  (viewing as unknown as { reconcileAutoWatch(s: ChannelSnapshot): void }).reconcileAutoWatch(snapshot);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  // The room subscribes voice-family shares by itself; the screen viewer never opens one.
+  expect(requests).toEqual([]);
+});
+
+test("the room's music share keeps the voice player for microphones", () => {
+  const snapshot = state([voicePublication("voice-1", "me"),
+    musicPublication("music-1", "other", "z"), micPublication("mic-1", "other", "z")]) as ChannelSnapshot;
+  snapshot.voice = [
+    { roomId: "room", sessionId: "session", muted: false, deafened: false },
+    { roomId: "room", sessionId: "z", muted: false, deafened: false },
+  ];
+  snapshot.subscriptions = ["music-1", "mic-1"];
+  const streams = new Map([["music-1", {} as MediaStream], ["mic-1", {} as MediaStream]]);
+  expect(receivedVoicePublications(snapshot, "session", streams).map(p => p.id)).toEqual(["mic-1"]);
+  expect(roomVoiceCandidates(snapshot, "session", "room").map(p => p.id)).toEqual(["mic-1"]);
 });

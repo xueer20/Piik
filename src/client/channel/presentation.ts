@@ -555,9 +555,11 @@ export function screenAudience(state: ChannelSnapshot, publication: ChannelPubli
   return sourceAudience(state, publication, publication.audience, profiles, attempts);
 }
 
-/** The voices this session receives in the rooms it talks in, including while it does not listen there. */
+/** The voices this session receives in the rooms it talks in, including while it does not listen there.
+ *  The room's music share is excluded: it rides the voice family but plays from the studio panel. */
 export function receivedVoicePublications(state: ChannelSnapshot | null, sessionId: string | null, streams: ReadonlyMap<string, MediaStream>) {
   return state?.publications.filter(value => value.kind === "voice" && value.sessionId !== sessionId &&
+    value.source?.audioOnly !== true &&
     state.voice.some(member => member.sessionId === sessionId && member.roomId === value.roomId) &&
     state.subscriptions.includes(value.id) && streams.has(value.id)) ?? [];
 }

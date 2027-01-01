@@ -1290,11 +1290,14 @@ impl RoomRuntime {
     ) -> Result<(), &'static str> {
         self.authorize(member, RoomPermission::Read)?;
         validate_video_settings(kind, video_settings)?;
-        if previous_id == Some(id) || kind == Kind::Voice && (source.is_some() || previous_id.is_some()) {
+        // An audio-only source marks a voice publication as the room's music share:
+        // it rides the voice family without a microphone behind it.
+        let music = kind == Kind::Voice && source.as_ref().is_some_and(|source| source.audio_only == Some(true));
+        if previous_id == Some(id) || kind == Kind::Voice && previous_id.is_some() {
             return Err("invalid_screen_publication");
         }
         let source = source.map(Self::screen_source).transpose()?;
-        if kind == Kind::Voice && !self.voice_joined(session) {
+        if kind == Kind::Voice && !music && !self.voice_joined(session) {
             return Err("voice_not_joined");
         }
         if let Some(publication) = self.publications.get_mut(&id) {
@@ -1303,25 +1306,31 @@ impl RoomRuntime {
             }
             Self::update_description(publication, video_settings, source);
         } else {
-            if kind == Kind::Voice
-                && self.publications.values().any(|publication| {
-                    publication.info.session_id == session && publication.info.kind == Kind::Voice
-                })
-            {
+            // One microphone voice and at most one music voice per session.
+            let published = |music: bool| self.publications.values().any(|publication| {
+                publication.info.session_id == session && publication.info.kind == Kind::Voice
+                    && publication.info.screen.as_ref()
+                        .is_some_and(|screen| screen.source.audio_only == Some(true)) == music
+            });
+            if kind == Kind::Voice && published(music) {
                 return Err("source_already_published");
             }
             self.publications.insert(
                 id,
                 Publication::new(PublicationInfo {
-                    screen: if kind == Kind::Screen {
-                        Some(crate::wire::ScreenInfo {
+                    screen: match kind {
+                        Kind::Screen => Some(crate::wire::ScreenInfo {
                             predecessor: previous_id.map(ViewSource::Screen),
                             direct_limit: None,
                             source: source.ok_or("invalid_screen_source")?,
                             title: None,
-                        })
-                    } else {
-                        None
+                        }),
+                        Kind::Voice => source.map(|source| crate::wire::ScreenInfo {
+                            predecessor: None,
+                            direct_limit: None,
+                            source,
+                            title: None,
+                        }),
                     },
                     id,
                     room_id: self.policy.id.clone(),
@@ -1354,7 +1363,9 @@ impl RoomRuntime {
         }
         publication.info.video_settings = settings;
         if let Some(source) = source {
-            publication.info.screen.as_mut().unwrap().source = source;
+            if let Some(screen) = publication.info.screen.as_mut() {
+                screen.source = source;
+            }
         }
     }
 
@@ -5479,6 +5490,37 @@ mod tests {
             .unwrap();
         assert!(room.publication(id(10)).unwrap().video_settings.is_none());
         assert!(room.publication(id(10)).unwrap().paused);
+    }
+
+    #[test]
+    fn a_music_share_rides_the_voice_family_without_a_microphone() {
+        let id = Uuid::from_u128;
+        let (mut room, endpoints) = screen_room();
+        let member = endpoints[&id(3)].member;
+        let music = || crate::wire::ScreenSource {
+            kind: crate::wire::ScreenSourceKind::screen(),
+            name: None,
+            audio_only: Some(true),
+            app: Some("music".into()),
+        };
+        // The music share needs no microphone behind it: publishing it without
+        // having joined voice succeeds, where a plain voice publication fails.
+        room.set_voice(member, id(3), false, true, false).unwrap();
+        assert_eq!(room.publish(member, id(3), id(12), Kind::Voice, None, None, None), Err("voice_not_joined"));
+        room.publish(member, id(3), id(11), Kind::Voice, None, Some(music()), None).unwrap();
+        // At most one music share per session; the microphone voice is a separate slot.
+        assert_eq!(room.publish(member, id(3), id(13), Kind::Voice, None, Some(music()), None), Err("source_already_published"));
+        room.set_voice(member, id(3), true, true, false).unwrap();
+        room.publish(member, id(3), id(12), Kind::Voice, None, None, None).unwrap();
+        let publication = room.publication(id(11)).unwrap();
+        assert!(publication.kind == Kind::Voice);
+        assert_eq!(publication.screen.as_ref().unwrap().source.audio_only, Some(true));
+        // A voice member subscribes to both shares automatically, like any voice.
+        let subscriptions = room.subscriptions(id(1));
+        assert!(subscriptions.contains(&id(11)) && subscriptions.contains(&id(12)));
+        // Leaving voice retires the music share with the room's other voices.
+        room.set_voice(member, id(3), false, true, false).unwrap();
+        assert!(room.publication(id(11)).is_none());
     }
 
     #[test]

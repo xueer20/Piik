@@ -264,7 +264,7 @@ function stagePictureRatio(tile: Element) {
   return video?.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;
 }
 
-function MusicPlayer({ stream, label }: { stream: MediaStream; label: string }) {
+export function MusicPlayer({ stream, label }: { stream: MediaStream; label: string }) {
   const ref = useRef<HTMLAudioElement>(null);
   useEffect(() => {
     const element = ref.current;

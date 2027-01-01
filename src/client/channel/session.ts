@@ -599,10 +599,13 @@ export class ChannelSession {
   /** Keeps this member's music share title on the track the music application is playing. */
   readonly listenTogether = new ListenTogether({
     ownShare: () => {
+      // The music share rides the voice family, marked by its audio-only source;
+      // a legacy screen share keeps the same shape.
       const publication = this.view.state?.publications.find(value =>
-        value.kind === "screen" && this.view.ownedScreens.has(value.id) && value.source.audioOnly === true && !!value.source.app);
-      return publication && publication.kind === "screen"
-        ? { id: publication.id, app: publication.source.app ?? null, name: publication.source.name ?? null, title: publication.title }
+        (value.kind === "screen" || value.kind === "voice") && this.view.ownedScreens.has(value.id)
+          && value.source?.audioOnly === true && !!value.source.app);
+      return publication
+        ? { id: publication.id, app: publication.source?.app ?? null, name: publication.source?.name ?? null, title: publication.title ?? null }
         : undefined;
     },
     musicApps: signal => this.musicApps(signal),

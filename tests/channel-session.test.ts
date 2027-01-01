@@ -14441,6 +14441,32 @@ test.each(["ended", "removetrack"])("voice retires only the current audio input 
   } finally { media.reset(); session.close(); }
 });
 
+test("the room's music share reconciles as voice and never waits for a picture", async () => {
+  const { media, session, pc, sent, state, changed } = await setupRoomMedia();
+  const tracks = [remoteTrack("audio")];
+  const music = remoteStream("music", tracks);
+  state.publications = [{ audience: [], id: "music", kind: "voice", roomId: "first", userId: "other", sessionId: "z",
+    paused: false, source: { kind: "screen", name: null, audioOnly: true, app: "music" } } as typeof state.publications[number]];
+  state.pairs[0].incoming = [{ id: "music", publicationId: "music", selected: true, inputFlowId: null }];
+  state.subscriptions = ["music"];
+  media.update("a", state); pc.connected();
+  const states = () => sent.filter(command => command.type === "flow_state");
+  try {
+    media.signal("pair", { exchangeId: crypto.randomUUID(), description: { type: "offer", sdp: "music" },
+      tracks: [{ flowId: "music", streamId: "music" }] });
+    await vi.waitFor(() => expect(pc.remoteDescription?.sdp).toBe("music"));
+    pc.ontrack?.({ streams: [music] });
+    // A voice-family music share reports like any voice input: forwardable, never a decoded picture.
+    expect(states()).toContainEqual({ type: "flow_state", flowId: "music", pairId: "pair", state: "forwardable" });
+    sent.length = 0;
+    const track = tracks[0];
+    Object.assign(track, { readyState: "ended" }); track.dispatchEvent(new Event("ended"));
+    // Its death fails the flow exactly like a microphone voice does, and the stream leaves.
+    expect(states()).toEqual([{ type: "flow_state", flowId: "music", pairId: "pair", state: "failed" }]);
+    expect(changed.mock.lastCall?.[0].has("music")).toBe(false);
+  } finally { media.reset(); session.close(); }
+});
+
 test("voice activity follows subscribed speaking endpoints and discards retired input stats", async () => {
   const fixture = await setupRoomMedia();
   try {

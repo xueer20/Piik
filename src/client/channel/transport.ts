@@ -899,7 +899,9 @@ export class ChannelTransport {
         }
       }
       this.setPaused(output, paused);
-      const bitrate = kind === "voice" ? voiceBitrate ?? DEFAULT_ROOM_VOICE_BITRATE : screenAudioBitrate(audioBitrate);
+      // Music rides the voice family but keeps the picture-free share's bitrate
+      // chain: only a microphone voice takes the room's voice bitrate.
+      const bitrate = kind === "voice" && !audioOnly ? voiceBitrate ?? DEFAULT_ROOM_VOICE_BITRATE : screenAudioBitrate(audioBitrate);
       if (output.audioBitrate !== bitrate) {
         output.audioBitrate = bitrate;
         const owner = output;
