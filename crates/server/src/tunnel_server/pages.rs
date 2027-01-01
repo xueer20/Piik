@@ -362,9 +362,9 @@ impl OfflineLocale {
             ),
             Self::Ko => (
                 "ko",
-                "채널 링크를 열 수 없습니다 - Piik",
-                "이 채널 링크를 지금은 열 수 없습니다",
-                "채널이 아직 열리지 않았거나 링크가 바뀌었을 수 있습니다. 잠시 후 다시 시도하거나 링크를 보낸 사람에게 새 링크를 요청하세요.",
+                "채널 링크를 열 수 없어요 - Piik",
+                "이 채널 링크를 지금은 열 수 없어요",
+                "채널이 아직 열리지 않았거나 링크가 바뀌었을 수 있어요. 잠시 후 다시 시도하거나 링크를 보낸 사람에게 새 링크를 요청하세요.",
                 "다시 시도",
             ),
         }
@@ -689,7 +689,7 @@ pub(super) async fn fetch_remote_offline_snapshot(
     raw_url: &str,
     timeout: Duration,
 ) -> Result<Bytes> {
-    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let parsed = url::Url::parse(raw_url).context("invalid remote 404 URL")?;
     let client = crate::outbound::client(&parsed)
         .redirect(reqwest::redirect::Policy::none())

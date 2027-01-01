@@ -1,4 +1,4 @@
-import type { ChannelCommand, ChannelReply, SoundboardSound } from "./protocol";
+import type { ChannelCommand, DomainReplyResult as ChannelReply, SoundboardSound } from "./protocol";
 
 /** Mirrors the Core's SOUNDBOARD_AUDIO_BYTES: the largest clip a member may upload. */
 export const SOUNDBOARD_AUDIO_BYTES = 1024 * 1024;

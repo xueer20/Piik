@@ -2,7 +2,7 @@
 
 一边语音，一边听朋友电脑上正在播放的音乐。也可以发一阵掌声、几声鸭叫，或者上传自己录的短音效。
 
-本仓库基于 [TNTcraftHIM/Piik v3.2.1](https://github.com/TNTcraftHIM/Piik/tree/v3.2.1) 开发，保留屏幕共享、语音房和浏览器收听。这里的音乐分享和音效板需要配套的定制版，官方发行包没有这两个入口。
+本仓库基于 [TNTcraftHIM/Piik v3.3.0](https://github.com/TNTcraftHIM/Piik/tree/v3.3.0) 开发，保留屏幕共享、语音房和浏览器收听。这里的音乐分享和音效板需要配套的定制版，官方发行包没有这两个入口。
 
 [朋友使用说明](docs/voice/使用说明.md) · [部署文档](docs/deployment.md) · [上游项目](https://github.com/TNTcraftHIM/Piik) · [许可证](LICENSE)
 

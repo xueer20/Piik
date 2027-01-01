@@ -200,7 +200,7 @@ pub async fn serve_server(
                     continue;
                 }
                 if let Err(error) = hosting.close().await {
-                    let _ = request.result.send(Err(error.to_string()));
+                    let _ = request.result.send(Err("domain_restore_unavailable".into()));
                     break (Err(error), None);
                 }
                 // Keep the closed sender until its replacement is installed. Only
@@ -211,11 +211,10 @@ pub async fn serve_server(
                 match NativeService::start(&domain, address, &directory, udp.clone(), false) {
                     Ok(next) => hosting = next,
                     Err(error) => {
-                        let code = if result.is_ok() {
-                            "domain_restored_connection_failed".into()
-                        } else {
-                            error.to_string()
-                        };
+                        let code = match result {
+                            Ok(_) => "domain_restored_connection_failed",
+                            Err(code) => code,
+                        }.to_owned();
                         let _ = request.result.send(Err(code));
                         break (Err(error), None);
                     }
@@ -224,6 +223,8 @@ pub async fn serve_server(
             }
         }
     };
+    // Release queued restore replies before waiting for their HTTP handlers.
+    drop(restores);
     // Native departure is acknowledged while the domain service is live.
     let _ = stop_domain.send(true);
     let domain_result = match finished_domain {

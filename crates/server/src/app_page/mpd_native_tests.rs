@@ -71,7 +71,7 @@ async fn origin(State(f): State<Arc<HttpFacts>>, r: Request) -> Response<Body> {
 #[tokio::test]
 async fn native_mpd_selected_graph_uses_actual_reader_context_ranges_and_retirement() -> Result<()>
 {
-    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let facts = Arc::new(HttpFacts::default());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let base = format!("http://{}/manifest.mpd", listener.local_addr()?);
