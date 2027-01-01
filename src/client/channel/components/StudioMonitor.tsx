@@ -25,7 +25,7 @@ function Monitor({ channel, room }: { channel: ChannelController; room: string }
   useEffect(() => {
     const abort = new AbortController();
     let service: string | null | undefined;
-    let nextTopology = 0;
+    let nextTopology = 0, previousPeers = "";
     const samples: NativeMetricSamples = new Map();
     const strikes = [0,0,0];
     const cold = new Map<string,number>();
@@ -34,24 +34,31 @@ function Monitor({ channel, room }: { channel: ChannelController; room: string }
     const poll = async () => {
       const c = current.current;
       const signal = abort.signal;
-      const [browser,native,topology] = await Promise.all([
+      const [browser,native] = await Promise.all([
         c.connectionMetrics(room, undefined, signal).catch(() => null),
         c.appConnected ? c.appConnectionMetrics(room, undefined, signal).catch(() => null) : null,
-        Date.now() > nextTopology ? c.roomTopology(room, undefined, signal).catch(() => null) : null,
       ]);
       if (signal.aborted) return;
-      if (topology) { service = topology.transitSession; nextTopology = Date.now()+30000; }
-      const state = current.current.state;
       const rows: Row[] = [];
       const bad = new Set<number>();
       const measurements: ChannelMediaMetric[] = [...(browser?.samples ?? []),
         ...(native ? collectNativeConnectionMetrics(native, samples).filter(m => m.selected && (m.sampleAgeMs ?? 0) < 6000) : [])];
+      // A service session may only appear once forwarding starts.
+      const peers = [...new Set(measurements.map(m => m.peerId))].sort().join(",");
+      if (peers && (previousPeers !== peers || Date.now() >= nextTopology)) {
+        const topology = await c.roomTopology(room, undefined, signal).catch(() => null);
+        if (signal.aborted) return;
+        service = topology?.transitSession;
+        nextTopology = Date.now() + (topology ? 30000 : 6000);
+      }
+      previousPeers = peers;
+      const state = current.current.state;
       for (const m of measurements) {
         const p = state?.publications.find(value => value.id === m.publicationId && value.roomId === room);
         if (!p || p.paused) continue;
         const kind = isMusicSource(p.source) ? 1 : p.kind === "screen" ? 2 : 0;
         const s = m.metrics;
-        const row = { id: m.flowId, direction:m.direction, kind, name: state?.users.find(u => u.id === p.userId)?.name ?? "成员",
+        const row = { id: m.flowId, direction:m.direction, kind, name: state?.users.find(u => u.id === p.userId)?.name || "访客 #" + p.userId.slice(0,4).toUpperCase(),
           loss: s.packetLossPercent ?? s.audioPacketLossPercent, delay: s.rttMs, jitter: s.jitterMs ?? s.audioJitterMs,
           path: s.relayed ? "TURN" : service === undefined ? "—" : service === m.peerId ? "SFU" : "P2P" };
         rows.push(row);
