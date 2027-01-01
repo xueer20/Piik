@@ -305,8 +305,17 @@ pub fn audio_capabilities() -> AudioCapabilities {
 /// Hold the selected process itself, so process exit ends this capture rather
 /// than allowing a recycled PID to acquire the sound grant.
 fn process(target: &Target) -> Result<Option<OwnedHandle>> {
-    if matches!(target.kind, TargetKind::Display) {
+    if matches!(target.kind, TargetKind::Display | TargetKind::Device) {
         return Ok(None);
+    }
+    if target.kind == TargetKind::Application {
+        ensure!(target.pid > 0, "audio application unavailable");
+        let expected = target
+            .creation_time
+            .as_deref()
+            .context("missing application creationTime")?
+            .parse::<u64>()?;
+        return pin_process(AudioProcess { pid: target.pid, creation_time: expected }).map(Some);
     }
     let hwnd = HWND(target.source_id.parse::<usize>()? as _);
     unsafe {
@@ -404,8 +413,13 @@ fn run(
     ready: &mut Option<oneshot::Sender<Result<()>>>,
 ) -> Result<()> {
     let mode = match &input {
-        Input::System(target, _, _) if matches!(target.kind, TargetKind::Display) => {
+        Input::System(target, _, _)
+            if matches!(target.kind, TargetKind::Display | TargetKind::Device) =>
+        {
             "default-endpoint"
+        }
+        Input::System(target, true, _) if target.kind == TargetKind::Application => {
+            "application-include"
         }
         Input::System(_, true, _) => "process-include",
         Input::System(_, false, _) => "process-exclude",

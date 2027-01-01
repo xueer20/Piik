@@ -592,6 +592,11 @@ impl Channel {
             }
             Command::HostRegister { .. }
             | Command::Conversation { .. }
+            | Command::SoundboardList { .. }
+            | Command::SoundboardUpload { .. }
+            | Command::SoundboardDelete { .. }
+            | Command::SoundboardGet { .. }
+            | Command::SoundboardPlay { .. }
             | Command::CancelRoomCreation { .. }
             | Command::CreateRoom { .. }
             | Command::AdmitRoom { .. }
@@ -2932,6 +2937,37 @@ impl Channel {
                     version: session.version,
                 }).collect(),
         }
+    }
+
+    /// The member owning an admitted session, for server-side per-member content such as soundboard clips.
+    pub fn session_user(&self, session_id: Uuid) -> Option<Uuid> {
+        self.identity.sessions.get(&session_id).map(|session| session.user_id)
+    }
+
+    /// Whether `session_id` is reading this room, so room-scoped server content stays inside its room.
+    pub fn room_readable(&self, session_id: Uuid, room_id: &str) -> bool {
+        self.remote
+            .get(room_id)
+            .and_then(|room| room.projection())
+            .is_some_and(|projection| {
+                projection
+                    .views
+                    .get(&session_id)
+                    .is_some_and(|view| view.reads())
+            })
+    }
+
+    /// Every session in a room's voice session when `session_id` is itself in that voice; None otherwise.
+    pub fn voice_session_ids(&self, session_id: Uuid, room_id: &str) -> Option<Vec<Uuid>> {
+        let room = self.remote.get(room_id)?;
+        let projection = room.projection()?;
+        if !projection.views.get(&session_id).is_some_and(|view| view.reads()) {
+            return None;
+        }
+        if !projection.voice.iter().any(|voice| voice.session_id == session_id) {
+            return None;
+        }
+        Some(projection.voice.iter().filter(|voice| !voice.deafened).map(|voice| voice.session_id).collect())
     }
 
     pub fn snapshot(&self, session_id: Uuid) -> Snapshot {

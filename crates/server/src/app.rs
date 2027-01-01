@@ -2528,6 +2528,8 @@ enum Operation {
         publication_id: Option<Uuid>,
     },
     Targets,
+    /// Running music applications and what they are playing now.
+    Music,
     PrepareExternalInput {
         publication_id: Uuid,
         room_id: String,
@@ -3122,6 +3124,20 @@ async fn connection(
                             });
                             continue;
                         }
+                    }
+                    Operation::Music => {
+                        operations.push(async move {
+                            let result = tokio::task::spawn_blocking(|| {
+                                piik_native::capture::music_apps()
+                                    .map_err(anyhow::Error::from)
+                                    .and_then(|apps| serde_json::to_value(apps).map_err(anyhow::Error::from))
+                            })
+                            .await
+                            .map_err(|error| anyhow::anyhow!(error))
+                            .and_then(|result| result);
+                            control_reply(request.id, result)
+                        }.boxed());
+                        continue;
                     }
                     operation @ (Operation::Targets | Operation::Microphones) => {
                         let (kind, reader, pending) = match operation {

@@ -64,6 +64,7 @@ impl Sink for System {
         unsafe {
             match target.kind {
                 TargetKind::Picker => return TargetState::Lost,
+                TargetKind::Device | TargetKind::Application => return TargetState::Ready(Bounds::default()),
                 TargetKind::Display => {
                     let mut info = MONITORINFO {
                         cbSize: size_of::<MONITORINFO>() as u32,

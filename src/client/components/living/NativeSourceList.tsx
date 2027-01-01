@@ -127,15 +127,17 @@ export function NativeSourceCard({
   const action =
     target.kind === "picker"
       ? t("host.sourcePicker.systemAction")
-      : t(
-          target.kind === "display"
-            ? "host.sourcePicker.display"
-            : "host.sourcePicker.window",
-          { title },
-        );
+      : target.kind === "device" || target.kind === "application"
+        ? t("host.sourcePicker.shareComputerSound")
+        : t(
+            target.kind === "display"
+              ? "host.sourcePicker.display"
+              : "host.sourcePicker.window",
+            { title },
+          );
 
   return <CaptureSourceCard title={title} description={description} action={action}
-    icon={target.kind === "picker" ? "share" : target.kind} appIcon={target.kind === "window" ? target.appIcon ?? null : undefined}
+    icon={target.kind === "picker" ? "share" : target.kind === "device" || target.kind === "application" ? "speaker" : target.kind} appIcon={target.kind === "window" ? target.appIcon ?? null : undefined}
     preview={target.kind === "picker" ? undefined : preview} nativeKey={nativeCaptureTargetKey(target)} buttonRef={buttonRef}
     disabled={disabled} selected={selected} onPreview={requestPreview} onSelect={onSelect} onCommit={onCommit} />;
 }

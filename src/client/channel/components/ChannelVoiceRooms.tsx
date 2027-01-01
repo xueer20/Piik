@@ -1,3 +1,4 @@
+import { VoiceExtras } from "./VoiceExtras";
 import { useCallback, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { Btn } from "../../components/living/primitives";
 import { Tooltip } from "../../components/living/Tooltip";
@@ -84,6 +85,8 @@ export function ChannelVoiceRooms({ channel, state, joined, pending = [], browsi
     {/* The other rooms follow the room's controls: in a bar they end its row, in the rail its column. */}
     {direct && row(direct, true, true, undefined, density === "bar" ? others : undefined)}
     {density === "rows" ? rows(true) : density === "rail" && others}
+    {joined.length > 0 && channel.soundboard && <VoiceExtras channel={channel} compact={density !== "rows"}
+      roomId={joined.find(v => v.roomId === directRoomId)?.roomId ?? joined[0].roomId}/>}
   </div>;
 }
 

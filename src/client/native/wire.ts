@@ -149,11 +149,46 @@ const nativePickerTargetSchema = z
   })
   .strict();
 
+/** Audio-only share: device sound without a picture (WASAPI system loopback). */
+const nativeDeviceTargetSchema = z
+  .object({
+    kind: z.literal("device"),
+    sourceId: decimalIdentifierSchema.or(z.literal("0")),
+    title: z.string().min(1).max(4096),
+  })
+  .strict();
+
+/** Audio-only share of one running application (WASAPI process loopback). */
+const nativeApplicationTargetSchema = z
+  .object({
+    kind: z.literal("application"),
+    sourceId: decimalIdentifierSchema,
+    pid: z.number().int().positive().max(U32_MAX),
+    creationTime: decimalIdentifierSchema,
+    title: z.string().min(1).max(4096),
+  })
+  .strict();
+
 export const nativeCaptureTargetSchema = z.discriminatedUnion("kind", [
   nativeWindowTargetSchema,
   nativeDisplayTargetSchema,
   nativePickerTargetSchema,
+  nativeDeviceTargetSchema,
+  nativeApplicationTargetSchema,
 ]);
+
+/** One running audio application the App can share, with the track its desktop window names. */
+export const nativeMusicAppSchema = z.object({
+  app: z.string().min(1),
+  label: z.string().min(1),
+  recognized: z.boolean(),
+  playing: z.boolean(),
+  title: z.string().optional(),
+  artist: z.string().optional(),
+  album: z.string().optional(),
+  target: nativeCaptureTargetSchema,
+}).strict();
+export type NativeMusicApp = z.infer<typeof nativeMusicAppSchema>;
 
 export type NativeCaptureTarget = z.infer<typeof nativeCaptureTargetSchema> & { readonly appIcon?: string };
 

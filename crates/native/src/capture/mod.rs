@@ -89,6 +89,8 @@ mod macos;
 #[cfg(all(feature = "capture", target_os = "windows"))]
 mod mf;
 #[cfg(all(feature = "capture", target_os = "windows"))]
+mod music;
+#[cfg(all(feature = "capture", target_os = "windows"))]
 mod mf_common;
 #[cfg(all(feature = "capture", target_os = "windows"))]
 mod mf_software;
@@ -303,6 +305,41 @@ pub enum TargetKind {
     Window,
     Display,
     Picker,
+    /// Audio-only share: device sound without a picture (WASAPI system loopback).
+    Device,
+    /// Audio-only share of one running application (WASAPI process loopback).
+    Application,
+}
+
+/// One running audio application the person can share, with what it is playing when the system exposes it.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MusicApp {
+    /// Stable application key ("netease", "qqmusic", "applemusic", …) or the executable stem.
+    pub app: String,
+    pub label: String,
+    /// Whether this is a mainstream music application Piik recognizes by name.
+    pub recognized: bool,
+    pub playing: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artist: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub album: Option<String>,
+    pub target: Target,
+}
+
+/// List applications currently holding audio sessions and mainstream music apps that are running.
+#[cfg(all(feature = "capture", target_os = "windows"))]
+pub fn music_apps() -> anyhow::Result<Vec<MusicApp>> {
+    music::music_apps()
+}
+
+/// Music detection is a Windows capture feature; other runtimes report no applications.
+#[cfg(not(all(feature = "capture", target_os = "windows")))]
+pub fn music_apps() -> anyhow::Result<Vec<MusicApp>> {
+    Ok(Vec::new())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
@@ -611,7 +648,8 @@ impl AudioScope {
         endpoint: Option<String>,
         process: std::result::Result<Option<AudioProcess>, String>,
     ) -> anyhow::Result<Self> {
-        let explicit = cfg!(target_os = "windows") && enabled && target.kind == TargetKind::Display;
+        let explicit = cfg!(target_os = "windows") && enabled
+            && matches!(target.kind, TargetKind::Display | TargetKind::Device | TargetKind::Application);
         if let Some(window) = excluded {
             anyhow::ensure!(explicit && window.kind == TargetKind::Window, "audio exclusion unavailable");
             anyhow::ensure!(endpoint.is_none(), "render endpoint unavailable");
@@ -662,6 +700,8 @@ impl Target {
                 TargetKind::Window => "Window".into(),
                 TargetKind::Display => "Display".into(),
                 TargetKind::Picker => "Screen or window".into(),
+                TargetKind::Device => "Device sound".into(),
+                TargetKind::Application => "Application sound".into(),
             };
         }
         self
@@ -669,11 +709,16 @@ impl Target {
 
     pub(crate) fn screen_source(&self) -> piik_core::wire::ScreenSource {
         let named = self.kind == TargetKind::Window
-            || (cfg!(target_os = "windows") && self.kind == TargetKind::Display);
+            || (cfg!(target_os = "windows")
+                && matches!(self.kind, TargetKind::Display | TargetKind::Device | TargetKind::Application));
         let name = self.title_for(piik_core::wire::NAME_UTF16_LIMIT);
         piik_core::wire::ScreenSource {
             kind: piik_core::wire::ScreenSourceKind::screen(),
             name: (named && !name.is_empty()).then_some(name),
+            audio_only: matches!(self.kind, TargetKind::Device | TargetKind::Application).then_some(true),
+            app: (self.kind == TargetKind::Application)
+                .then(|| self.title_for(piik_core::wire::NAME_UTF16_LIMIT))
+                .filter(|name| !name.is_empty()),
         }
     }
 
@@ -769,6 +814,23 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn device_target_roundtrips_lowercase_and_announces_audio_only() {
+        let target: super::Target = serde_json::from_str(r#"{"kind":"device","sourceId":"0","title":""}"#).unwrap();
+        assert_eq!(target.kind, super::TargetKind::Device);
+        let device = super::Target { kind: super::TargetKind::Device, source_id: "0".into(), title: String::new(), pid: 0, creation_time: None };
+        assert_eq!(device.screen_source().audio_only, Some(true));
+        assert_eq!(device.screen_source().app, None);
+        let application = super::Target { kind: super::TargetKind::Application, source_id: "42".into(), title: "网易云音乐".into(), pid: 42, creation_time: Some("1".into()) };
+        assert_eq!(application.screen_source().audio_only, Some(true));
+        assert_eq!(application.screen_source().app.as_deref(), Some("网易云音乐"));
+        let window = super::Target { kind: super::TargetKind::Window, source_id: "1".into(), title: String::new(), pid: 0, creation_time: None };
+        assert_eq!(window.screen_source().audio_only, None);
+        assert_eq!(window.screen_source().app, None);
+        assert_eq!(device.with_catalog_title().title, "Device sound");
+        assert_eq!(application.with_catalog_title().title, "网易云音乐");
+    }
+
     #[test]
     fn h264_ceiling_survives_window_growth_and_keeps_source_timing() {
         let requested = super::Settings {

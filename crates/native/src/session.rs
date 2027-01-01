@@ -2690,7 +2690,16 @@ impl Session {
             let _ = request.result.send(Err("capture_unavailable".into()));
             return Ok(());
         }
-        if request.retaining {
+        // A retaining lease only skips Publish when its publication already exists;
+        // audio-only shares own no picture worker yet still publish fresh.
+        let publication_exists = live.room.snapshot.borrow().as_ref().is_some_and(|state| {
+            state.publications.iter().any(|p| {
+                p.id == request.scope.publication_id
+                    && p.session_id == live.session
+                    && p.kind == Kind::Screen
+            })
+        });
+        if request.retaining && publication_exists {
             return self.finish_capture(request, socket).await;
         }
         // The room acknowledgement orders the local commit after authority, even

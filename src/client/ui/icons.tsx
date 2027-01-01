@@ -108,6 +108,7 @@ const PATHS = {
   theater: { body: (<><rect pathLength={1} x="2" y="4" width="20" height="16" rx="2"/><path pathLength={1} d="M2 8h20M2 16h20"/></>) },
   theaterExit: { body: (<><rect pathLength={1} x="2" y="4" width="20" height="16" rx="2"/><rect pathLength={1} x="6" y="8" width="12" height="8" rx="1"/></>) },
   speaker: { phases: [0, 1], body: (<><path pathLength={1} d="M4 9v6h4l5 4V5L8 9H4Z"/><path pathLength={1} d="M16 9a4.2 4.2 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></>) },
+  soundboard: { body: <path pathLength={1} d="M3 10v4M7.5 6v12M12 3v18M16.5 8v8M21 10v4"/> },
   sliders: { body: (<><path pathLength={1} d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle pathLength={1} cx="8.5" cy="7" r="2.5"/><circle pathLength={1} cx="15.5" cy="17" r="2.5"/></>) },
   more: { solid: true, body: (<><circle pathLength={1} cx="5" cy="12" r="1.5"/><circle pathLength={1} cx="12" cy="12" r="1.5"/><circle pathLength={1} cx="19" cy="12" r="1.5"/></>) },
   mountain: { body: (<><path pathLength={1} d="m3 18 5.5-8.5L13 15l3.5-5L21 18H3Z"/></>) },

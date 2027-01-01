@@ -441,6 +441,7 @@ fn domain_metadata_requires_owner_and_commits_before_broadcast_then_reopens() {
         identity: watch::channel(identity).0,
         room_commands: None,
         storage: storage::DomainStorage::open(&path).unwrap(),
+        soundboard: Default::default(),
     };
     hub.storage.save_header(&hub.authority).unwrap();
     let mut owner = Endpoint::join(&mut hub, "owner");
@@ -528,6 +529,7 @@ fn retired_or_closing_connections_cannot_execute_queued_requests() {
         identity: watch::channel(identity).0,
         room_commands: None,
         storage: storage::DomainStorage::open(Path::new(":memory:")).unwrap(),
+        soundboard: Default::default(),
     };
     hub.storage.save_header(&hub.authority).unwrap();
     let mut active = Endpoint::join(&mut hub, "owner");
@@ -639,6 +641,7 @@ fn directory_save_failure_cannot_restore_a_room_hosts_revoked_flows() {
         invitation: watch::channel(super::Invitation::None).0,
         identity: watch::channel(identity).0,
         room_commands: None,
+        soundboard: Default::default(),
     };
     hub.storage.save_header(&hub.authority).unwrap();
     let mut operator = Endpoint::join(&mut hub, "owner");

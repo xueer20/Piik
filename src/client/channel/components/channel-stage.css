@@ -196,6 +196,32 @@
 }
 .c3-monitor-wait > [role="status"] { max-width: 100%; overflow-wrap: anywhere; }
 .c3-monitor-wait[data-failed] > svg { color: var(--danger); }
+.c3-monitor-tile.is-audio-only {
+  background: radial-gradient(circle at 10% 130%, #247e94, transparent 58%), linear-gradient(120deg,#213557,#323058);
+  color: #fff; border: 0;
+}
+.c3-monitor-audio-bar { display: flex; gap: 16px; align-items: center; padding: 16px; min-width: 0; }
+.c3-monitor-tile .c3-monitor-audio-bar .studio-record { width: clamp(40px, 15cqi, 64px); }
+.c3-monitor-audio-bar [role=status] { display: grid; flex: 1; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
+.c3-monitor-audio-bar small { color: #d6eef8; font-size: 12px; }
+.c3-monitor-audio-bar strong { font-size: 16px; }
+.c3-monitor-audio-bar .lr-btn { flex: none; }
+@container (max-width: 250px) {
+  .c3-monitor-audio-bar { padding: 10px; gap: 8px; }
+  .c3-monitor-audio-bar .studio-record { display: none; }
+}
+/* Device-sound tiles keep the audio sink playing; the hidden picture layer carries only its controls. */
+.c3-monitor-tile.is-audio-only > .c3-video.c3-mini-player {
+  position: static; flex: none; min-height: 0; height: max-content; aspect-ratio: auto;
+  background: transparent; overflow: visible; border-radius: 0;
+}
+.c3-monitor-tile.is-audio-only > .c3-video video { display: none; }
+.c3-monitor-tile.is-audio-only .c3-mini-controls {
+  position: static; inset: auto; width: fit-content; max-width: 100%; margin: 0 8px 8px; justify-content: center;
+}
+.c3-monitor-tile.is-audio-only .c3-mini-controls:empty { display: none; }
+/* A sound-only card takes only the room it needs: the stage grid must not stretch it into a screen frame. */
+.c3-monitor-grid > .c3-monitor-tile.is-audio-only { align-self: start; height: max-content; }
 .c3-monitor-wait-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; max-width: 100%; }
 /* A group whose every action declined to show takes no room. */
 .c3-monitor-wait-actions:empty { display: none; }

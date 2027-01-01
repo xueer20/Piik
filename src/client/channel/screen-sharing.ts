@@ -38,6 +38,10 @@ export interface ScreenSharingPort {
   lifetime(): AbortSignal;
   /** Records the App's endpoint as this machine's, so its screens count as local. */
   localEndpoint(app: ChannelApp, sessionId: string): void;
+  /** Whether this page has joined the room's voice session. */
+  voiceJoined(roomId?: string): boolean;
+  /** Joins the room's voice session; listen-only skips microphone capture. */
+  joinVoice(roomId: string, listenOnly?: boolean): Promise<void>;
   /** Rethrows a publish error, first withdrawing the screen if the room may hold it from a lost reply. */
   withdrawLost(error: unknown, roomId: string, id: string): never;
   /** Republishes the local projection of the current state. */
@@ -162,6 +166,11 @@ export class ScreenSharing {
 
   async publish(roomId: string, stream: MediaStream, { audio, profile, codec, camera, source, publicationId, signal }: { signal?: AbortSignal; audio?: HostAudio; profile?: QualityProfile; codec?: BrowserVideoCodecPreference; camera?: boolean; source?: ScreenSource; publicationId?: string } = {}): Promise<string> {
     const id = publicationId ?? crypto.randomUUID();
+    if (source?.audioOnly && !this.session.voiceJoined(roomId)) {
+      // A device-sound share rides the room's voice session: remote peers only get
+      // a media leg for it once the sharer is joined, so join listen-only first.
+      await this.session.joinVoice(roomId, true).catch(() => {});
+    }
     return this.session.stages().stage(roomId).admitBrowser(id, this.session.stages().screenDefaults(profile), stream, { audio, camera, codec, source, signal })
       .catch(error => this.session.withdrawLost(error, roomId, id));
   }

@@ -122,6 +122,11 @@ pub(super) async fn preview(mut target: Target, mut cancelled: oneshot::Receiver
         return Ok(None);
     }
     let mut progress = crate::diagnostics::capture_preview(target.kind);
+    // An audio-only share has no picture to thumbnail; its source id names no window either.
+    if matches!(target.kind, crate::capture::TargetKind::Device | crate::capture::TargetKind::Application) {
+        progress("completed");
+        return Ok(None);
+    }
     target.source_id.parse::<std::num::NonZeroUsize>().inspect_err(|_| progress("start_failed"))?;
     target.title.clear();
     let image = request(Request::Preview(target), cancelled, &mut progress).await?;
