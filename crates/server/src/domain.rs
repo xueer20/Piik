@@ -58,6 +58,7 @@ pub(crate) const fn frame_budget_cost(payload_bytes: usize) -> usize {
 }
 
 struct Client {
+    sound_room: Option<String>,
     encoder: piik_core::wire_images::SocketEncoder,
     last_state: Option<Utf8Bytes>,
     budget: Arc<Semaphore>,
@@ -88,7 +89,7 @@ impl EventBatch {
 
 impl Client {
     fn new(events: mpsc::UnboundedSender<EventBatch>, close: watch::Sender<bool>) -> Self {
-        Self { events, close, encoder: Default::default(), last_state: None, budget: Arc::new(Semaphore::new(PENDING_BYTES)) }
+        Self { sound_room: None, events, close, encoder: Default::default(), last_state: None, budget: Arc::new(Semaphore::new(PENDING_BYTES)) }
     }
 
     fn enqueue(&mut self, events: Vec<Event>, create_request: Option<Uuid>, mut shared: Option<&mut BTreeMap<usize, Utf8Bytes>>) {
@@ -191,6 +192,7 @@ struct Hub {
     launch_tickets: BTreeMap<String, Instant>,
     clients: BTreeMap<Uuid, Client>,
     storage: storage::DomainStorage,
+    soundboard: crate::soundboard::SoundboardStore,
     _directory_owner: Option<std::fs::File>,
     invitation: watch::Sender<Invitation>,
     identity: watch::Sender<(Uuid, Uuid)>,
@@ -236,6 +238,17 @@ impl Hub {
         if !self.client_is_open(connection) {
             return None;
         }
+        if matches!(
+            request.command,
+            piik_core::wire::Command::SoundboardList { .. }
+                | piik_core::wire::Command::SoundboardUpload { .. }
+                | piik_core::wire::Command::SoundboardDelete { .. }
+                | piik_core::wire::Command::SoundboardGet { .. }
+                | piik_core::wire::Command::SoundboardPlay { .. }
+        ) {
+            self.handle_soundboard(connection, &request);
+            return None;
+        }
         use piik_core::Checkpoint;
         let mut effects = self.storage.handle(&mut self.authority, connection, request, now());
         if let Some(checkpoint) = effects.checkpoint.take() {
@@ -274,6 +287,116 @@ impl Hub {
         };
         self.apply_for(effects, create_request.map(|id| (connection, id)));
         deferred
+    }
+
+    fn sound_library_changed(&mut self, sender: Uuid, room: &str) -> piik_core::wire::ReplyResult {
+        let sounds = self.soundboard.list(room);
+        let recipients: Vec<_> = self.clients.iter().filter_map(|(&id, client)| {
+            if id == sender || client.sound_room.as_deref() != Some(room) {
+                return None;
+            }
+            let session = self.authority.session_for_connection(id)?;
+            self.authority.room_readable(session, room).then_some(id)
+        }).collect();
+        for id in recipients {
+            self.send(id, Event::SoundboardLibrary { room_id: room.to_owned(), sounds: sounds.clone() });
+        }
+        piik_core::wire::ReplyResult::Soundboard { sounds }
+    }
+
+    /// Room-shared soundboard clips are server-owned member content: validated here and kept inside their room.
+    fn handle_soundboard(&mut self, connection: Uuid, request: &Request) {
+        use piik_core::wire::{Command, ReplyResult};
+        let reply = |result: ReplyResult| Event::completion(request.request_id.clone(), None, result);
+        let Some(session) = self.authority.session_for_connection(connection) else { return };
+        let Some(user) = self.authority.session_user(session) else { return };
+        let room_id = match &request.command {
+            Command::SoundboardList { room_id, .. }
+            | Command::SoundboardUpload { room_id, .. }
+            | Command::SoundboardDelete { room_id, .. }
+            | Command::SoundboardGet { room_id, .. }
+            | Command::SoundboardPlay { room_id, .. } => room_id,
+            _ => return,
+        };
+        if let Command::SoundboardPlay { id, .. } = &request.command {
+            let Some(sessions) = self.authority.voice_session_ids(session, room_id) else {
+                self.send(connection, reply(ReplyResult::Error { code: "voice_not_joined".into() }));
+                return;
+            };
+            let name = match self.soundboard.name(room_id, *id) {
+                Ok(name) => name,
+                Err(code) => {
+                    self.send(connection, reply(ReplyResult::Error { code: code.into() }));
+                    return;
+                }
+            };
+            let event = Event::SoundboardPlay {
+                room_id: room_id.clone(),
+                id: *id,
+                name,
+                user_id: user,
+                play_id: Uuid::new_v4(),
+                time: now(),
+            };
+            let mut events = Vec::new();
+            if let Some(request_id) = request.request_id.clone() {
+                events.push((connection, Event::Reply { request_id, room_id: None, result: ReplyResult::Done }));
+            }
+            for target in sessions {
+                if let Some(connection) = self.authority.current_connection(target) {
+                    if self.clients.contains_key(&connection) {
+                        events.push((connection, event.clone()));
+                    }
+                }
+            }
+            self.apply(Effects { events, ..Default::default() });
+            return;
+        }
+        if !self.authority.room_readable(session, room_id) {
+            self.send(connection, reply(ReplyResult::Error { code: "room_unavailable".into() }));
+            return;
+        }
+        match &request.command {
+            Command::SoundboardList { follow, .. } => {
+                if let Some(follow) = follow {
+                    if let Some(client) = self.clients.get_mut(&connection) {
+                        if *follow {
+                            client.sound_room = Some(room_id.clone());
+                        } else if client.sound_room.as_ref() == Some(room_id) {
+                            client.sound_room = None;
+                        }
+                    }
+                    if !follow {
+                        self.send(connection, reply(ReplyResult::Done));
+                        return;
+                    }
+                }
+                let sounds = self.soundboard.list(room_id);
+                self.send(connection, reply(ReplyResult::Soundboard { sounds }));
+            }
+            Command::SoundboardUpload { id, name, audio, .. } => {
+                let result = match self.soundboard.upload(user, room_id, *id, name, audio, now()) {
+                    Ok(_) => self.sound_library_changed(connection, room_id),
+                    Err(code) => ReplyResult::Error { code: code.into() },
+                };
+                self.send(connection, reply(result));
+            }
+            Command::SoundboardDelete { id, .. } => {
+                let result = match self.soundboard.delete(user, room_id, *id) {
+                    Ok(()) => self.sound_library_changed(connection, room_id),
+                    Err(code) => ReplyResult::Error { code: code.into() },
+                };
+                self.send(connection, reply(result));
+            }
+            Command::SoundboardGet { id, .. } => {
+                let result = match self.soundboard.audio(room_id, *id) {
+                    Ok(audio) => ReplyResult::SoundboardAudio { id: *id, audio },
+                    Err(code) => ReplyResult::Error { code: code.into() },
+                };
+                self.send(connection, reply(result));
+            }
+            _ => {}
+        }
     }
 
     fn send(&mut self, connection: Uuid, event: Event) {
@@ -1089,6 +1212,7 @@ impl Domain {
                 launch_tickets: BTreeMap::new(),
                 clients: BTreeMap::new(),
                 storage,
+                soundboard: crate::soundboard::SoundboardStore::new(directory.join("soundboard")),
                 _directory_owner: Some(directory_owner),
                 invitation,
                 identity,
@@ -1503,6 +1627,7 @@ mod tests {
             )]
             .into(),
             storage,
+            soundboard: Default::default(),
             invitation: watch::channel(Invitation::None).0,
             identity: watch::channel(identity).0,
             room_commands: None,

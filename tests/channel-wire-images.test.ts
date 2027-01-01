@@ -89,6 +89,10 @@ it("decodes a wire specimen for every declared Domain event kind", async () => {
       hostSessionId: host, revision: 1, endpoints: {}, serviceEndpoint: null, action: { type: "sync" },
     } },
     { type: "signal", pairId: crypto.randomUUID(), payload: { resync: true } },
+    { type: "soundboard_library", roomId: "room", sounds: [
+      { id: crypto.randomUUID(), ownerId: host, name: "雨", durationMs: 1500, createdAt: 1000 },
+    ] },
+    { type: "soundboard_play", roomId: "room", id: crypto.randomUUID(), name: "叮咚", userId: host, playId: crypto.randomUUID(), time: 1000 },
     { type: "error", roomId: "room", code: "storage_failed" },
   ];
 

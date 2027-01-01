@@ -1100,6 +1100,10 @@ struct Driver {
     local_producers: HashMap<Uuid, PreparedSource>,
     #[cfg(feature = "capture")]
     capture_audio: HashMap<Uuid, (CaptureScope, crate::media::local::AudioProducer)>,
+    /// Device-sound shares carry no picture worker; their lease ids live here so commit can answer without one.
+    audio_only_shares: HashMap<Uuid, (Uuid, crate::capture::Target)>,
+    /// Voice SourceReady that arrived before its publication existed; installed at commit.
+    pending_audio_sources: Vec<SourceReady>,
     preparation_updates: Option<PreparationUpdates>,
     snapshot: watch::Receiver<Option<Snapshot>>,
     #[cfg(all(
@@ -1190,6 +1194,8 @@ impl NativePeers {
                 local_producers: HashMap::new(),
                 #[cfg(feature = "capture")]
                 capture_audio: HashMap::new(),
+                audio_only_shares: HashMap::new(),
+                pending_audio_sources: Vec::new(),
                 #[cfg(all(
                     feature = "capture",
                     any(target_os = "windows", target_os = "linux", target_os = "macos")
@@ -2356,6 +2362,46 @@ impl Driver {
             Some(owner)
         };
         let mixer = self.capture_audio[&publication].1.control.clone();
+        if matches!(target.kind, crate::capture::TargetKind::Device | crate::capture::TargetKind::Application) {
+            anyhow::ensure!(
+                matches!(audio, crate::capture::AudioScope::Source(_)),
+                "audio_unavailable"
+            );
+            let share_target = target.clone();
+            let input = crate::capture::AudioCapture::start_scoped(target, audio).map_err(|error| {
+                log::warn!(target: "piik.capture", "device sound capture start failed: {error:#}");
+                error
+            })?;
+            let (system_audio, ready, warning) = mixer.prepare_system(input).await.map_err(|error| {
+                log::warn!(target: "piik.capture", "device sound mixer prepare failed: {error:#}");
+                error
+            })?;
+            let lease_id = Uuid::new_v4();
+            self.audio_only_shares.insert(lease_id, (publication, share_target));
+            // Audio-only shares admit no encoder; publish the requested codec so the
+            // app layer can finish preparing the picture-free lease.
+            let (encoding_tx, encoding_rx) = watch::channel(None);
+            let _ = encoding_tx.send(Some((mode.initial(), mode, execution)));
+            return Ok(CaptureLease {
+                stage_system_audio: true,
+                id: lease_id,
+                session_id: self.session,
+                scope,
+                binding: None,
+                ready,
+                encoding: encoding_rx,
+                required_audio: None,
+                audio: audio_owner,
+                audio_error: warning,
+                ended: None,
+                remote: None,
+                input_state: None,
+                producer: publication,
+                control: None,
+                system_audio,
+                mixer,
+            });
+        }
         #[cfg(target_os = "windows")]
         if let Some(video) = self
             .local_producers
@@ -2490,7 +2536,9 @@ impl Driver {
                             .is_some_and(|(pending, control)| {
                                 *pending == id && !control.is_stopped()
                             })))
-        });
+        }) || self.audio_only_shares.contains_key(&id)
+            // An audio-only lease names its publication as producer: later edits arrive by that id.
+            || self.audio_only_shares.values().any(|(publication, _)| *publication == id);
         #[cfg(not(feature = "capture"))]
         {
             let _ = (id, selected);
@@ -2506,6 +2554,37 @@ impl Driver {
         }
         #[cfg(feature = "capture")]
         {
+            if let Some((publication_id, target)) = self.audio_only_shares.get(&id).cloned() {
+                anyhow::ensure!(
+                    self.publications
+                        .get(&publication_id)
+                        .is_some_and(|p| p.session_id == self.session),
+                    "publication_not_owned"
+                );
+                let input = self
+                    .inputs
+                    .source(publication_id, id, target.clone())
+                    .unwrap_or_else(|error| {
+                        log::warn!("Native input unavailable: {error}");
+                        None
+                    });
+                let pending = std::mem::take(&mut self.pending_audio_sources);
+                if !pending.is_empty() {
+                    self.commit_prepared_sources(pending).await;
+                }
+                return Ok(match input {
+                    Some((remote, state)) => CaptureInput {
+                        source: Some(target.screen_source()),
+                        remote: Some(remote),
+                        state: Some(state),
+                    },
+                    None => CaptureInput {
+                        source: Some(target.screen_source()),
+                        remote: None,
+                        state: None,
+                    },
+                });
+            }
             anyhow::ensure!(self.capture_current(id, false), "capture_unavailable");
             if let Some(video) = self
                 .local_producers
@@ -4371,38 +4450,72 @@ impl Driver {
                 }
             }
             if !captured_audio {
-                let Some(capture) = self.local_producers.values_mut().find(|capture| {
+                let owned = self.local_producers.values_mut().any(|capture| {
                     capture.scope.publication_id == ready.source.publication_id
                         && capture.producer.owns(ready.source.id, ready.source.kind)
-                }) else {
-                    return None;
-                };
-                if capture.producer.is_stopped() {
-                    return None;
-                }
-                if let Some(raw) = capture.producer.capture() {
-                    let current = raw.producer.source.borrow();
-                    let Some(current) = current.as_ref() else { return None };
-                    if !ready.source.video().zip(current.video()).is_some_and(|(old, live)| old.same(live)) {
-                        ready.media = InitialMedia::AttachedVideo;
+                });
+                if !owned {
+                    // Audio-only shares own no picture worker: install the voice
+                    // source straight away so the room flow carries it.
+                    if !self
+                        .audio_only_shares
+                        .values()
+                        .any(|(publication_id, _)| {
+                            *publication_id == ready.source.publication_id
+                        })
+                    {
+                        return None;
                     }
-                    ready.source = current.clone();
-                    ready.source.publication_id = capture.scope.publication_id;
-                }
-                if !capture.selected {
-                    let staged = match &mut ready.media {
-                        InitialMedia::Video(_, ack) => ack.take(),
-                        _ => None,
+                } else {
+                    let Some(capture) = self.local_producers.values_mut().find(|capture| {
+                        capture.scope.publication_id == ready.source.publication_id
+                            && capture.producer.owns(ready.source.id, ready.source.kind)
+                    }) else {
+                        return None;
                     };
-                    capture.prepared.push(ready);
-                    if let Some(ack) = staged { let _ = ack.send(Ok(())); }
-                    return None;
+                    if capture.producer.is_stopped() {
+                        return None;
+                    }
+                    if let Some(raw) = capture.producer.capture() {
+                        let current = raw.producer.source.borrow();
+                        let Some(current) = current.as_ref() else { return None };
+                        if !ready
+                            .source
+                            .video()
+                            .zip(current.video())
+                            .is_some_and(|(old, live)| old.same(live))
+                        {
+                            ready.media = InitialMedia::AttachedVideo;
+                        }
+                        ready.source = current.clone();
+                        ready.source.publication_id = capture.scope.publication_id;
+                    }
+                    if !capture.selected {
+                        let staged = match &mut ready.media {
+                            InitialMedia::Video(_, ack) => ack.take(),
+                            _ => None,
+                        };
+                        capture.prepared.push(ready);
+                        if let Some(ack) = staged { let _ = ack.send(Ok(())); }
+                        return None;
+                    }
                 }
             }
         }
         let SourceReady { mut source, media } = ready;
         let publication = source.publication_id;
         let Some(publication_kind) = self.publications.get(&publication).map(|p| p.kind) else {
+            // The publication appears only at commit; keep audio-only voices until then.
+            if self
+                .audio_only_shares
+                .values()
+                .any(|(publication_id, _)| *publication_id == publication)
+            {
+                self.pending_audio_sources.push(SourceReady {
+                    source: source.clone(),
+                    media,
+                });
+            }
             return None;
         };
         let incoming = match &source.origin {

@@ -32,6 +32,10 @@ function acceptsChannelReply(command: ChannelCommand, event: ChannelReply): bool
     case "get_room_invite": return event.type === "invite_state";
     case "room_topology": return event.type === "topology";
     case "delete_room": return event.type === "deleted";
+    case "soundboard_list":
+    case "soundboard_upload":
+    case "soundboard_delete": return event.type === "soundboard";
+    case "soundboard_get": return event.type === "soundboard_audio";
     case "start_watch":
     case "join_watch":
       if (command.type === "join_watch" && command.mode === null) break;

@@ -15954,7 +15954,11 @@ async function mountRestorePage(initial: ChannelSession, usePage?: () => void) {
     current: () => window.__channelGate!.session,
     hide: () => view.dispatchEvent(new Event("pagehide")),
     show: () => view.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })),
-    close: () => act(async () => { root.unmount(); }),
+    close: async () => {
+      await act(async () => { root.unmount(); });
+      // React schedules passive work on the next turn. Keep the test window alive until then.
+      await new Promise<void>(resolve => setImmediate(resolve));
+    },
   };
 }
 

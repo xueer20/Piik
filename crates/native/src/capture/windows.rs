@@ -258,6 +258,7 @@ impl Target {
         ensure!(id > 0, "invalid capture sourceId");
         match target.kind {
             TargetKind::Picker => Err(anyhow!("system picker target unavailable")),
+            TargetKind::Device | TargetKind::Application => Err(anyhow!("audio-only target has no picture")),
             TargetKind::Window => {
                 *stage = "window_identity";
                 unsafe {

@@ -598,7 +598,14 @@ export class ChannelMedia {
     const kind = publication?.kind;
     if (!kind) return;
     const video = kind === "screen" ? stream.getVideoTracks().find(track => track.readyState !== "ended") : undefined;
-    const audio = kind === "voice" ? stream.getAudioTracks().find(track => track.readyState === "live") : undefined;
+    // A device-sound share (audio-only screen) publishes no picture: its live audio track is the proof,
+    // exactly as for voice. Without this the audio-only input never becomes ready, its stage stays
+    // "assigned", and the room keeps re-planning the flow every grace period while the viewer waits
+    // for a sound that cannot confirm. A screen that merely sends audio first still waits for video.
+    const audioOnly = kind === "screen" && publication?.source?.audioOnly === true;
+    const audio = kind === "voice" || (audioOnly && !video)
+      ? stream.getAudioTracks().find(track => track.readyState === "live")
+      : undefined;
     const track = video ?? audio;
     const receiver = video ? peer.transport.pc.getReceivers().find(candidate => candidate.track === video) : undefined;
     const previous = peer.inputs.get(id);
@@ -650,11 +657,11 @@ export class ChannelMedia {
       this.refresh();
       return true;
     };
-    if (kind === "voice") {
+    if (kind === "voice" || (!video && audio)) {
       if (audio) ready();
       return;
     }
-    if (!video || !receiver) return;
+    if (!receiver) return;
     const baseline = peer.transport.frameBaseline(id);
     input.stopProof = observeDecodedFrameProof({
       owns: owned,

@@ -39,6 +39,9 @@ import { ChannelProfiles } from "./channel-profiles";
 import { ChannelRequests, roomRequestTimeout } from "./channel-requests";
 import { ChannelConnection, type JoinAttempt } from "./channel-connection";
 import type { BrowserVideoCodecMode } from "../webrtc/video-codec";
+import { Soundboard } from "./soundboard";
+import { ListenTogether } from "./listen-together";
+import type { NativeMusicApp } from "../native/wire";
 
 const credentialKey = "piik.channel.credential";
 const nameKey = "piik.channel.name";
@@ -340,6 +343,8 @@ export class ChannelSession {
     subscribe: listener => this.subscribe(listener),
     lifetime: () => this.captureLifetime.signal,
     localEndpoint: (app, sessionId) => this.appLink.rememberEndpoint(app, sessionId),
+    voiceJoined: roomId => this.voice.joined(roomId),
+    joinVoice: (roomId, listenOnly) => this.voice.join(roomId, listenOnly),
     withdrawLost: (error, roomId, id) => this.withdrawLostPublication(error, roomId, id, "screen"),
     refreshActivity: () => this.refreshActivity(),
     patch: patch => this.patch(patch),
@@ -493,6 +498,10 @@ export class ChannelSession {
       ...this.viewing.viewSlice(),
       hostingRestoreFailure: this.hosting.restoreFailure, pending, ...this.chat.viewSlice(), errorRoomId, watchPlayers: new Map(this.stages.players()), pendingOwnedWatches: this.watchSharing.pendingOwned(),
       ...this.appLink.viewSlice(state), browserScreenActive, ownedScreens, localScreens, remoteControls };
+    const { sessionId, connection } = this.view;
+    this.soundboard.reconcile(new Set(connection === "connected"
+      ? state?.voice.filter(v => v.sessionId === sessionId && !v.deafened).map(v => v.roomId) : []));
+    this.listenTogether.reconcile();
     for (const listener of this.listeners) listener();
   }
 
@@ -504,6 +513,26 @@ export class ChannelSession {
   previewFeedbackSound = this.feedback.preview;
   setFeedbackClip = this.feedback.setClip;
   setConversationPopout = this.feedback.setPopout;
+  /** Member soundboard clips and the local player every received clip uses. */
+  readonly soundboard = new Soundboard({ request: (command, result) => this.request(command, result) });
+  /** Running music applications from the linked App, fresh each call for now-playing updates. */
+  musicApps = async (signal?: AbortSignal): Promise<NativeMusicApp[]> => {
+    const app = this.appLink.current?.connected ? this.appLink.current : undefined;
+    if (!app) throw new Error("app_required");
+    return app.music(signal);
+  };
+  /** Keeps this member's music share title on the track the music application is playing. */
+  readonly listenTogether = new ListenTogether({
+    ownShare: () => {
+      const publication = this.view.state?.publications.find(value =>
+        value.kind === "screen" && this.view.ownedScreens.has(value.id) && value.source.audioOnly === true && !!value.source.app);
+      return publication && publication.kind === "screen"
+        ? { id: publication.id, app: publication.source.app ?? null, name: publication.source.name ?? null, title: publication.title }
+        : undefined;
+    },
+    musicApps: signal => this.musicApps(signal),
+    setTitle: (publicationId, title) => this.screens.setTitle(publicationId, title),
+  });
 
   private connect(): Promise<void> | void {
     const firstConnection = this.closed;
@@ -718,7 +747,9 @@ export class ChannelSession {
     } else if (event.type === "state") this.applyState(event.state);
     else if (event.type === "signal") {
       if (event.payload !== null) this.media.signal(event.pairId, event.payload, wireBytes);
-    } else if (event.type === "error") {
+    } else if (event.type === "soundboard_play") this.soundboard.handlePlay(event);
+    else if (event.type === "soundboard_library") this.soundboard.library(event.roomId, event.sounds);
+    else if (event.type === "error") {
       if (event.roomId !== undefined && event.roomId !== this.roomId) return;
       if (this.view.connection !== "connected" || event.code === "invalid_credential") {
         this.closeConnection();

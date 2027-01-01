@@ -10,7 +10,8 @@ export type { ChatOptions } from "./protocol";
 import type { ChannelAttachments, DraftFile } from "./attachments";
 import type { FeedbackCue } from "./feedback-audio";
 import type { RoomCopyInfo } from "./backup-archive";
-import type { NativeCaptureTarget, EncodingExecution } from "../native/wire";
+import type { NativeCaptureTarget, NativeMusicApp, EncodingExecution } from "../native/wire";
+import type { Soundboard } from "./soundboard";
 import type { AppPageMediaSelection, BackgroundVoiceShortcuts, NativeCaptureRequest, NativeCaptureSources, NativeExternalInput, ChannelRemoteControlState, NativeConnectionMetrics, NativeRelayCapacity } from "./app-link";
 import type { RemoteStopShortcut } from "../native/wire";
 import type { InputTransport } from "../remote-control/input-route";
@@ -311,6 +312,10 @@ export interface ChannelActions {
   startScreen(roomId: string, target: SourceTarget, source?: BrowserCaptureSource, deviceId?: string): Promise<void>;
   cameraPreviews: typeof loadCameraPreviews;
   nativeSources(signal?: AbortSignal): Promise<NativeCaptureSources>;
+  /** Running music applications from the linked App, for Listen Together. */
+  musicApps(signal?: AbortSignal): Promise<NativeMusicApp[]>;
+  /** Member soundboard clips, upload/delete/play and local playback volume. */
+  soundboard: Soundboard;
   /** A share's OBS input. It is `replacing` while the share still sends the picture the input is to replace. */
   externalInput(roomId: string, target: SourceTarget): (NativeExternalInput & { publicationId: string; replacing: boolean; started: boolean }) | undefined;
   prepareExternalScreen(roomId: string, target: SourceTarget): Promise<void>;

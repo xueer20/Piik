@@ -93,7 +93,7 @@ export function ShareSettings({ share, run, shown, id, stacked, source, connecti
   };
   const sourceAudio = sharing ? channel.sourceAudio(sharing.id) : undefined;
   const systemAudioActive = sourceAudio?.sourceAudioAvailable === true;
-  const computerCarrier = shown && selectedNative?.target.kind === "display" ? share.soundCarrier(selectedNative.target, selectedNative) : undefined;
+  const computerCarrier = shown && (selectedNative?.target.kind === "display" || selectedNative?.target.kind === "device") ? share.soundCarrier(selectedNative.target, selectedNative) : undefined;
   const canChoosePreference = sources.kind === "ready" && sources.videoAdaptation
     || !selectedNative?.current && (!appConnected || !!sharing);
   const microphone = sharing ? channel.sourceMicrophone(sharing.id) : undefined;
@@ -102,7 +102,7 @@ export function ShareSettings({ share, run, shown, id, stacked, source, connecti
   const sharingId = sharing?.id;
   const loadMicrophones = useCallback((signal?: AbortSignal) => sharingId ? sourceMicrophones(sharingId, signal) : Promise.resolve([]), [sharingId, sourceMicrophones]);
   const roomMicrophone = channel.state?.voice.some(voice => voice.sessionId === channel.sessionId && !voice.muted);
-  const canAdjustComputerSound = selectedNative?.current && selectedNative.target.kind === "display" && sources.kind === "ready" && sources.systemAudio;
+  const canAdjustComputerSound = selectedNative?.current && (selectedNative.target.kind === "display" || selectedNative.target.kind === "device") && sources.kind === "ready" && sources.systemAudio;
   const audioBitrate = sourceAudio?.bitrate ?? screenAudioBitrate(quality.maxAudioBitrate);
   return <SharingSettings id={id} open={shown} stacked={stacked} source={source}
     busy={qualityPending || microphonePending || encodingBusy} connection={connection}

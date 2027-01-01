@@ -301,6 +301,21 @@ impl Authority {
         self.channel.identity.session_for_connection(connection)
     }
 
+    /// The member owning an admitted session, for server-side per-member content such as soundboard clips.
+    pub fn session_user(&self, session: Uuid) -> Option<Uuid> {
+        self.channel.session_user(session)
+    }
+
+    /// Whether `session` currently reads the room: shared soundboard clips belong to the people inside it.
+    pub fn room_readable(&self, session: Uuid, room_id: &str) -> bool {
+        self.channel.room_readable(session, room_id)
+    }
+
+    /// Sessions in a room's voice while the asking session is one of them.
+    pub fn voice_session_ids(&self, session: Uuid, room_id: &str) -> Option<Vec<Uuid>> {
+        self.channel.voice_session_ids(session, room_id)
+    }
+
     pub fn cancel_reservation(&mut self, session: Uuid, room_id: &str, effects: &mut Effects) {
         if self
             .channel

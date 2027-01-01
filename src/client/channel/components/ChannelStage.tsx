@@ -42,6 +42,30 @@ import { ChannelDiagnosisHelp } from "../../components/ChannelDiagnosisHelp";
 import { diagnoseChannelFact, type ChannelDiagnosis } from "../../ui/diagnosis";
 import { Comic, type ComicKind } from "../../components/living/Comic";
 
+function audioTrackLive(stream: MediaStream | undefined) {
+  return !!stream?.getAudioTracks().some(track => track.readyState === "live");
+}
+
+/** An audio-only tile's placeholder: while the media leg has no live audio yet, say so. */
+function AudioOnlyStatus({ owned, stream, title, music, owner, app, t }: {
+  owned: boolean; stream: MediaStream | undefined; title: string; music: boolean; owner?: string; app?: string; t: Copy["t"];
+}) {
+  const [live, setLive] = useState(() => audioTrackLive(stream));
+  useEffect(() => {
+    if (!stream) { setLive(false); return; }
+    const check = () => setLive(audioTrackLive(stream));
+    check();
+    // Track liveness raises no event of its own; poll while the tile is mounted.
+    const timer = window.setInterval(check, 1500);
+    stream.addEventListener("addtrack", check);
+    return () => { window.clearInterval(timer); stream.removeEventListener("addtrack", check); };
+  }, [stream]);
+  return <span role="status">
+    <small>{owner} · {music ? app || t("music.title") : t("music.system")}</small>
+    <strong>{!owned && !live ? t("music.tileConnecting") : title || app || t("music.system")}</strong>
+  </span>;
+}
+
 function PictureDeliveryHelp({ diagnosis, admitted, playbackFailed, routeFailed, needsAttention, stage, onRetry, onOpenRoomRelay, onOpenConnections, onConnectApp }: {
   diagnosis: ChannelDiagnosis; admitted: boolean | undefined; playbackFailed: boolean; routeFailed: boolean; needsAttention: boolean;
   stage?: ScreenStageStatus;
@@ -265,7 +289,9 @@ const stageTitle = (source: ChannelStageSource, t: Copy["t"]) => source.kind ===
 function ScreenVideo({ pictured, ...props }: ComponentProps<typeof ChannelVideo> & { pictured: boolean }) {
   const [life, setLife] = useState({ pictured, epoch: 0 });
   if (life.pictured !== pictured) setLife({ pictured, epoch: life.epoch + (pictured ? 0 : 1) });
-  return <ChannelVideo key={life.epoch} {...props} stream={pictured ? props.stream : undefined} inputs={pictured ? props.inputs : undefined} />;
+  // Device-sound tiles carry no picture but still need the stream so their
+  // volume controls and sink track the share's audio.
+  return <ChannelVideo key={life.epoch} {...props} stream={pictured || props.audioOnly ? props.stream : undefined} inputs={pictured ? props.inputs : undefined} />;
 }
 
 function stagePictureRatio(tile: Element) {
@@ -291,6 +317,8 @@ function SourceOfferAction({ source, primary, disabled, onWatch }: {
       return hint ? <small>{hint}</small> : null;
     }
   }
+  if (source.kind === "screen" && source.source.audioOnly) return <ChannelAction icon="headphones" label={t("voice.listening.short")}
+    primary={primary} disabled={disabled || !hasPeerTransport()} busy={source.pending} onClick={join} />;
   return <ChannelAction icon="eye" label={t("screen.watch")} primary={primary}
     disabled={disabled || (source.kind === "screen" && !hasPeerTransport())} busy={source.pending} onClick={join} />;
 }
@@ -635,7 +663,9 @@ export function ChannelStage({ companion, theaterMode: [theater, setTheater], on
           const comic: ComicKind | undefined = thumbnail || source.hidden ? undefined : waiting ? (source.recovering ? "recovering" : "share-ended")
             : source.pictureFailure ? undefined : source.paused ? "host-paused" : playbackFailed && diagnosis ? "playback-failed"
             : source.deliveryFailed ? (redelivering ? "recovering" : "route-failed") : !failed && source.stage ? screenStageComic(source.stage) : undefined;
-          const canWaitForPicture = !waiting && source.subscribed && !source.owned && !source.localSource && !source.hidden && !thumbnail
+          const audioOnly = source.kind === "screen" && source.source.audioOnly === true;
+          const musicShare = audioOnly && source.kind === "screen" && !!source.source.app;
+          const canWaitForPicture = !audioOnly && !waiting && source.subscribed && !source.owned && !source.localSource && !source.hidden && !thumbnail
             && canSubscribe && source.available !== false && !source.paused && !failed && !source.pictureFailure
             && !!source.stage;
           // What the person can do about a picture that is not there: one rule, for the tile's wait and the player's.
@@ -653,14 +683,31 @@ export function ChannelStage({ companion, theaterMode: [theater, setTheater], on
               disabled={(microphone.disabled || microphone.busy) && !(microphone.enabled && microphone.canDisable)}
               onClick={() => microphone.onEnabled(!microphone.enabled)} />}
           </>;
-          return <article key={`${source.kind}:${source.id}`} data-compact-caption={compactCaption || undefined} hidden={source.hidden} inert={source.hidden} className={`c3-monitor-tile${isFocused ? " is-focused" : ""}${thumbnail ? " is-thumbnail" : ""}`}
+          return <article key={`${source.kind}:${source.id}`} data-compact-caption={compactCaption || undefined} hidden={source.hidden} inert={source.hidden} className={`c3-monitor-tile${isFocused ? " is-focused" : ""}${thumbnail ? " is-thumbnail" : ""}${audioOnly ? " is-audio-only" : ""}${musicShare ? " is-music" : ""}`}
             style={tileStyle}
             data-publication-id={source.id} data-focusable={focusable || undefined} data-playback-controls-scope
             aria-label={sourceLabel}
             onClick={event => {
               if (focusable && isTileClick(event)) onFocus(source.id);
             }}>
-            {waiting ? <div className="c3-monitor-wait">{comic && <PictureComic kind={comic} />}<Glyph name="tv" size={24} /><span role="status">{t(source.recovering ? "screen.waitingForShare" : "screen.namedShareEnded", { name: source.name, title })}</span></div>
+            {audioOnly ? <>
+              <div className="c3-monitor-audio-bar">
+                {musicShare ? <div className="studio-record" aria-hidden="true"><i/></div> : <Glyph name="speaker" size={22}/>}
+                <AudioOnlyStatus owned={source.owned} stream={source.stream} title={title} t={t}
+                  music={musicShare} owner={source.name} app={source.source.app ?? undefined} />
+                {source.owned ? <Btn icon="stop" size="compact" tone="danger" title="studio.end" textTooltip
+                  busy={source.pending} onClick={() => onStop(source.id)}/> :
+                  <Btn icon="headphonesOff" size="compact" title="studio.leave" textTooltip
+                    busy={unwatchBusy} onClick={() => onUnwatch(source.id)}/>}
+              </div>
+              {/* The sound's playback sink: a hidden picture layer keeps the stream, ViewerAudio and the volume controls alive. */}
+              <ScreenVideo pictured={false} stream={source.stream} owned={source.owned} localSource={source.localSource} sourcePaused={source.paused} stage={source.stage}
+                onRetryPicture={onRetryPicture ? () => onRetryPicture(source.id) : undefined} retryAvailable={canSubscribe && source.available !== false && !source.pending}
+                failure={!source.subscribed && !source.owned ? watchTimeoutError(source.pictureFailure) : source.pictureFailure} clearFailure={source.clearPictureFailure}
+                presentation="full" inputs={source.inputs} onPresentation={onPresentation} input={source.input} interaction={source.interaction}
+                onPlaybackSettings={onPlaybackSettings} theaterMode={false} onToggleTheater={() => {}} label={sourceLabel} audioOnly />
+            </>
+              : waiting ? <div className="c3-monitor-wait">{comic && <PictureComic kind={comic} />}<Glyph name="tv" size={24} /><span role="status">{t(source.recovering ? "screen.waitingForShare" : "screen.namedShareEnded", { name: source.name, title })}</span></div>
               : source.obs ? <ObsWaiting input={source.obs} thumbnail={thumbnail} />
               : (canWaitForPicture || hasPicture(source)) ? <ScreenVideo pictured={hasPicture(source)} waitingGame={canWaitForPicture} waitActions={waitActions}
               onOpenConnections={!source.owned && !source.localSource && !source.hidden && !thumbnail && source.roomId === selectedRoomId ? onOpenConnections : undefined} onPlaybackSettings={onPlaybackSettings} stream={source.stream} owned={source.owned} localSource={source.localSource} sourcePaused={source.paused} stage={source.stage}
@@ -680,7 +727,7 @@ export function ChannelStage({ companion, theaterMode: [theater, setTheater], on
                   : source.deliveryFailed ? t("screen.deliveryRetry") : source.stage ? <ScreenStageCaption stage={source.stage} /> : t("screen.connectingPicture")}</span>
                 {waitActions}
                 {source.pictureFailure && <PictureFailure error={!source.subscribed && !source.owned ? watchTimeoutError(source.pictureFailure) : source.pictureFailure} onDismiss={source.clearPictureFailure} />}</div>}
-            <footer>
+            {!audioOnly && <footer>
               <div className="c3-monitor-source-row" data-tooltip-controls>
                 <div className="c3-monitor-source-info">
                   <PawnSvg centered color={participantColor(source.userId)} identity={source.userId} avatar={source.avatar} />
@@ -712,7 +759,7 @@ export function ChannelStage({ companion, theaterMode: [theater, setTheater], on
                 </div>
               </div>
               {microphone && <ChannelSettingsError error={microphone.error ?? null} />}
-            </footer>
+            </footer>}
           </article>;
         })}
       </div>

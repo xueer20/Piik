@@ -173,7 +173,7 @@ export function ScreenStageCaption({ stage }: { stage: ScreenStageStatus }) {
   return <span key={stage.step} className="c3-screen-stage-caption">{label}<br />{second}</span>;
 }
 
-export function ChannelVideo({ stream, owned, localSource, sourcePaused = false, waitingGame = false, waitActions, stage, label, presentation = "full", inputs, onPresentation, input, interaction = null, onPlaybackSettings, onOpenConnections, onRetryPicture, retryAvailable = true, failure, clearFailure, theaterMode, onToggleTheater }: {
+export function ChannelVideo({ stream, owned, localSource, sourcePaused = false, waitingGame = false, waitActions, stage, label, presentation = "full", inputs, onPresentation, input, interaction = null, onPlaybackSettings, onOpenConnections, onRetryPicture, retryAvailable = true, failure, clearFailure, theaterMode, onToggleTheater, audioOnly = false }: {
   /** The selected stream; a remote picture may have only an unselected candidate for a moment. */
   stream?: MediaStream; owned: boolean; localSource: boolean; label: string; inputs?: readonly ChannelScreenInput[];
   presentation?: "full" | "thumbnail" | "background"; sourcePaused?: boolean; stage?: ScreenStageStatus;
@@ -190,6 +190,8 @@ export function ChannelVideo({ stream, owned, localSource, sourcePaused = false,
   interaction?: RoomInteractionSession | null;
   theaterMode: boolean; onToggleTheater(): void;
   onPresentation?: ChannelActions["screenPresentation"];
+  /** A device-sound share carries only audio; its tile shows a speaker card and the picture layer waits for no frame. */
+  audioOnly?: boolean;
 }) {
   const thumbnail = presentation === "thumbnail", interactive = presentation === "full";
   const selected = inputs?.find(input => input.selected) ?? (stream && { flowId: stream.id, stream, selected: true, switchReady: false, localDisplayKey: true });
@@ -235,7 +237,8 @@ export function ChannelVideo({ stream, owned, localSource, sourcePaused = false,
   const backgroundPaused = useHostPreviewPlayback(playbackRef, owned ? displayed?.stream ?? null : null, previewAutoPause, localSource);
   const previewSuspended = backgroundPaused && !sourcePaused && !blocked && !failure;
   useLayoutEffect(() => { if (presentation === "background") picturePanel.current?.hidePopover(); }, [presentation]);
-  const visibility = usePlaybackControlsVisibility(playbackRef, controls, blocked || !ready);
+  // An audio-only card's toolbar is its whole interface: keep it pinned open.
+  const visibility = usePlaybackControlsVisibility(playbackRef, controls, blocked || (!ready && !audioOnly) || audioOnly);
   const register = useCallback((input: ChannelScreenInput, element: HTMLVideoElement | null) => {
     if (element && !supportsVideoFrameCallbacks(element)) {
       setBrowserUpdateRequired(true);
@@ -335,24 +338,41 @@ export function ChannelVideo({ stream, owned, localSource, sourcePaused = false,
     if (swapping) setDisplayed(selected);
     else if (binding.composited && binding.element.dataset.selected === "true" && !("localDisplayKey" in selected)) {
       onPresentation?.(selected.flowId, selected.stream, "shown");
+    } else if (
+      !("localDisplayKey" in selected) &&
+      displayed?.flowId !== selected.flowId &&
+      selected.stream.getAudioTracks().some((track) => track.readyState === "live")
+    ) {
+      // Audio-only shares have no picture to swap in; point playback controls
+      // at the live voice stream so volume controls track it.
+      setDisplayed(selected);
     }
   }, [selected?.flowId, selected?.stream, displayed?.flowId, displayed?.stream, consumerVersion, owned, localSource, onPresentation]);
   useEffect(() => {
-    if (!activeVideo || !displayed) return;
-    const selectedStream = displayed.stream;
+    if (!activeVideo) return;
+    const watched = [displayed?.stream, selected?.stream]
+      .filter((stream): stream is MediaStream => Boolean(stream))
+      .filter((stream, index, all) => all.indexOf(stream) === index);
+    if (!watched.length) return;
     const syncAudio = () => {
+      const stream = selected?.stream ?? displayed?.stream;
       if (ref.current !== activeVideo) return;
-      setStreamHasAudio(selectedStream.getAudioTracks().some(track => track.readyState === "live"));
-      output.current?.bind(selectedStream);
+      if (!stream) return;
+      setStreamHasAudio(stream.getAudioTracks().some((track) => track.readyState === "live"));
+      output.current?.bind(stream);
     };
     syncAudio();
-    selectedStream.addEventListener("addtrack", syncAudio);
-    selectedStream.addEventListener("removetrack", syncAudio);
+    for (const stream of watched) {
+      stream.addEventListener("addtrack", syncAudio);
+      stream.addEventListener("removetrack", syncAudio);
+    }
     return () => {
-      selectedStream.removeEventListener("addtrack", syncAudio);
-      selectedStream.removeEventListener("removetrack", syncAudio);
+      for (const stream of watched) {
+        stream.removeEventListener("addtrack", syncAudio);
+        stream.removeEventListener("removetrack", syncAudio);
+      }
     };
-  }, [activeVideo, displayed?.stream]);
+  }, [activeVideo, displayed?.stream, selected?.stream]);
   useEffect(() => () => { output.current?.dispose(); output.current = null; ref.current = null; }, []);
   useEffect(() => {
     const element = activeVideo;
@@ -390,7 +410,7 @@ export function ChannelVideo({ stream, owned, localSource, sourcePaused = false,
     fullscreen: { ...fullscreen, ready: fullscreen.ready && !nativeEntryBlocked },
     fullscreenFailed, toggleFullscreen: fullscreenToggle, quiet: true,
   };
-  const waitingForFrame = held || !ready;
+  const waitingForFrame = (held || !ready) && !audioOnly;
   // A held frame is a picture: its status stays a line over it.
   const comic = !interactive || ready || held || failure ? undefined
     : sourcePaused ? "host-paused" : stage && screenStageComic(stage);
@@ -441,6 +461,7 @@ export function ChannelVideo({ stream, owned, localSource, sourcePaused = false,
             output.current?.setLevel(level); output.current?.setMuted(false);
           }} />}
       </>}
+      {!audioOnly && <>
       <span className="c3-mini-space" />
       <RoomChatToggle session={interaction} quiet />
       {!owned && <PlaybackControlsAttention.Provider value={visibility.setAttention}>
@@ -488,6 +509,7 @@ export function ChannelVideo({ stream, owned, localSource, sourcePaused = false,
         {hasAudio && playbackHelp}
       </TitledCard>
       <PlaybackWindowControls {...windowControls} />
+      </>}
     </div>
     <PlaybackControlsReveal controls={controls} controlsId={controlsId} hidden={visibility.hidden} />
   </div>;

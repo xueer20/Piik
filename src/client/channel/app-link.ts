@@ -15,7 +15,7 @@ import type { AppPagePort, WatchListening, WatchMediaEvent, WatchMediaPatch, Wat
 import type { WatchByteResult } from "./watch-resource";
 import { z } from "zod";
 import { discoverLocalApp, type AppCompatibilityIssue, type AppDiscovery, type AppDiscoveryOptions } from "../native/discovery";
-import { captureCodec, nativeCaptureTargetSchema, nativeVideoCodecSchema, remoteControlStateSchema, remoteStopShortcutSchema, type NativeCaptureTarget, type EncodingExecution } from "../native/wire";
+import { captureCodec, nativeCaptureTargetSchema, nativeMusicAppSchema, nativeVideoCodecSchema, remoteControlStateSchema, remoteStopShortcutSchema, type NativeCaptureTarget, type EncodingExecution, type NativeMusicApp } from "../native/wire";
 import { remoteShortcutKeySchema, type RemoteControlMode } from "../remote-control/protocol";
 import type { QualityProfile } from "../media/quality";
 import { activateNativePicker, androidAppIntent, hasAndroidPickerHandoff } from "../native/activation";
@@ -960,6 +960,13 @@ export class ChannelApp {
       complete(known.includes(code) ? code : "native_error");
       throw error;
     }
+  }
+
+  /** Running music applications and what each is playing now, read fresh from the App. */
+  async music(signal?: AbortSignal): Promise<NativeMusicApp[]> {
+    await this.ready;
+    signal?.throwIfAborted();
+    return z.array(nativeMusicAppSchema).parse(await this.request({ type: "music" }, undefined, signal));
   }
 
   async preview(target: NativeCaptureTarget, signal?: AbortSignal): Promise<string | null> {

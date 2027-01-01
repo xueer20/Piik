@@ -65,7 +65,9 @@ export const roomSchema = z.object({
   delivery: z.object({ hostSessionId: id, bindingId: id }).optional(),
 });
 export const roomSummarySchema = roomSchema.pick({ id: true, name: true, icon: true, creatorId: true, access: true, hidden: true, hasPassword: true, voiceBitrate: true, relayCapacity: true });
-export const screenSourceSchema = z.object({ kind: shortWireKey, name: z.string().nullable() });
+export const screenSourceSchema = z.object({ kind: shortWireKey, name: z.string().nullable(), audioOnly: z.boolean().optional(), app: z.string().optional() });
+export const soundboardSoundSchema = z.object({ id, ownerId: id, name: z.string(), durationMs: z.number().int().nonnegative(), createdAt: z.number().int().nonnegative() });
+export type SoundboardSound = z.infer<typeof soundboardSoundSchema>;
 export type ScreenSource = z.infer<typeof screenSourceSchema>;
 const viewSourceSchema = z.object({ kind: z.enum(["screen", "watch"]), id });
 export type ViewSource = z.infer<typeof viewSourceSchema>;
@@ -302,6 +304,8 @@ const replyResultSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("room_code"), code: z.string().regex(/^[0-9]{6}$/) }),
   z.object({ type: z.literal("invite"), key: id }),
   z.object({ type: z.literal("invite_state"), invitation: roomInvitationSchema }),
+  z.object({ type: z.literal("soundboard"), sounds: z.array(soundboardSoundSchema) }),
+  z.object({ type: z.literal("soundboard_audio"), id, audio: z.string() }),
   z.object({ type: z.literal("unknown_outcome") }),
 ]);
 const replyResultTypes = new Set<string>(replyResultSchema.options.map(option => option.shape.type.value));
@@ -327,6 +331,8 @@ export const eventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("host_bound"), roomId: id, bindingId: id }),
   z.object({ type: z.literal("host_input"), roomId: id, input: z.object({ bindingId: id, hostSessionId: id }).passthrough() }),
   z.object({ type: z.literal("signal"), pairId: id, payload: receivedSignalSchema }),
+  z.object({ type: z.literal("soundboard_library"), roomId: id, sounds: z.array(soundboardSoundSchema) }),
+  z.object({ type: z.literal("soundboard_play"), roomId: id, id, name: z.string(), userId: id, playId: id, time: z.number().int().nonnegative() }),
   z.object({ type: z.literal("error"), code: z.string(), roomId: id.optional() }),
 ]);
 
@@ -436,9 +442,13 @@ export class ChannelEventDecoder {
 export type DomainReplyResult = Extract<ChannelEvent, { type: "reply" }>["result"];
 export type ChannelReply = DomainReplyResult | Extract<ConversationReply["record"], { type: "confirmed" | "history_seek_result" | "history_page" }>;
 export const HISTORY_INLINE_IMAGES = "inlineImages";
+/** Mirrors the Core's SOUNDBOARD_UPLOAD_FRAME_BYTES: base64 of the largest clip, its metadata and JSON framing. */
+export const SOUNDBOARD_UPLOAD_FRAME_BYTES = 2 * 1024 * 1024;
 export function encodeChannelCommand(command: ChannelCommand & { requestId?: string }): string {
   const frame = JSON.stringify(command);
-  const limit = command.type === "conversation" ? CONVERSATION_FRAME_BYTES : command.type === "observe_files" ? CHANNEL_EVENT_BYTES : undefined;
+  const limit = command.type === "conversation" ? CONVERSATION_FRAME_BYTES
+    : command.type === "observe_files" ? CHANNEL_EVENT_BYTES
+    : command.type === "soundboard_upload" ? SOUNDBOARD_UPLOAD_FRAME_BYTES : undefined;
   if (limit !== undefined && utf8.encode(frame).byteLength > limit)
     throw new Error("control_frame_too_large");
   return frame;
@@ -551,6 +561,11 @@ export type ChannelCommand =
   | { type: "set_helper"; helperSessionId: string | null }
   | { type: "subscribe"; publicationId: string; enabled: boolean }
   | { type: "voice"; roomId: string; joined: boolean; muted: boolean; deafened: boolean }
+  | { type: "soundboard_list"; roomId: string; follow?: boolean }
+  | { type: "soundboard_upload"; roomId: string; id: string; name: string; audio: string }
+  | { type: "soundboard_delete"; roomId: string; id: string }
+  | { type: "soundboard_get"; roomId: string; id: string }
+  | { type: "soundboard_play"; roomId: string; id: string }
   | { type: "signal"; pairId: string; payload: ChannelSignal }
   | { type: "link_state"; pairId: string; state: "connected" | "disconnected" | "failed" }
   | { type: "screen_copy_checked"; checkId: string; answer:

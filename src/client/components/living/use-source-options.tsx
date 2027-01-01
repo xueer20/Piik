@@ -58,10 +58,10 @@ export function useSourceOptions({ nativeSources, tab, sources, split, disabled,
   // Source enumeration already owns process identity; do not create a second app scanner.
   const applications = nativeSources.kind === "ready" ? audioApplications(nativeSources.sources) : [];
   const exclusionKey = excludeAudio ? audioApplicationKey(excludeAudio) : "";
-  const canExcludeAudio = tab === "display" && nativeSources.kind === "ready" && nativeSources.processAudioExclusion;
+  const canExcludeAudio = (tab === "display") && nativeSources.kind === "ready" && nativeSources.processAudioExclusion;
   const missingExclusion = !!excludeAudio && !applications.some(target => audioApplicationKey(target) === exclusionKey);
-  const exclusionUnavailable = tab === "display" && !computerCarrier && shareAudio && !!excludeAudio && (!canExcludeAudio || missingExclusion);
-  const showDevices = tab === "display" && !computerCarrier && shareAudio && nativeSources.kind === "ready";
+  const exclusionUnavailable = (tab === "display") && !computerCarrier && shareAudio && !!excludeAudio && (!canExcludeAudio || missingExclusion);
+  const showDevices = (tab === "display") && !computerCarrier && shareAudio && nativeSources.kind === "ready";
   const outputs = showDevices && !excludeAudio ? nativeSources.renderEndpoints : undefined;
   const showExclusion = showDevices && anyNativeAudio && !renderEndpointId && (canExcludeAudio || excludeAudio);
   const borderHint = t("host.sourcePicker.showCaptureBorderHint");

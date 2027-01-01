@@ -15,7 +15,8 @@ export const SOURCE_ICONS = {
 } satisfies Record<SourceTab, GlyphName>;
 
 /** The tab lists the App's windows or screens, or opens the system's picker in their place. */
-export const appSourceTab = (tab: SourceTab | undefined) => tab === "window" || tab === "display" || tab === "picker";
+export const appSourceTab = (tab: SourceTab | undefined) =>
+  tab === "window" || tab === "display" || tab === "picker";
 
 /** The kinds of source the picker offers, and the open one: the requested kind where it is offered, the system's picker
     in place of windows and screens where the App offers it, else the first kind offered. */

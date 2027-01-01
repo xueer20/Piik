@@ -87,8 +87,33 @@ export class SourceViewing {
     (id, sessionId) => this.session.view().sessionId === sessionId || this.session.view().localScreens.has(id),
   );
   private readonly lastWatchViewing = new WeakMap<WatchPlayer, ParticipantViewing | null>();
+  /** Audio-only shares voice members hear without picking Watch: the ids this page auto-subscribed to. */
+  private readonly autoWatched = new Set<string>();
 
   constructor(private readonly session: SourceViewingPort) {}
+
+  /** Voice members hear device-sound shares automatically; leaving voice or the share ending drops the auto-watch. */
+  private reconcileAutoWatch(state: ChannelSnapshot): void {
+    const { sessionId } = this.session.view();
+    const audible = new Set(state.voice.filter(v => v.sessionId === sessionId && !v.deafened).map(v => v.roomId));
+    for (const publication of state.publications) {
+      if (publication.kind !== "screen") continue;
+      const audio = publication.source.audioOnly === true && audible.has(publication.roomId);
+      if (audio && !this.watching.has(publication.id) && !this.autoWatched.has(publication.id)) {
+        this.autoWatched.add(publication.id);
+        void this.watch(publication.id, publication.roomId).catch(() => {});
+      } else if (!audio && this.autoWatched.has(publication.id)) {
+        this.autoWatched.delete(publication.id);
+        void this.unwatch(publication.id).catch(() => {});
+      }
+    }
+    for (const id of [...this.autoWatched]) {
+      if (!state.publications.some(p => p.id === id)) {
+        this.autoWatched.delete(id);
+        void this.unwatch(id);
+      }
+    }
+  }
 
   waitingForScreen = (id: string): boolean => this.following.current(id)?.confirmed?.recovery === "screen";
   screenUnwatchPending = (id: string): boolean => this.session.pending(`watch:${id}`) && !this.watching.has(id)
@@ -281,6 +306,7 @@ export class SourceViewing {
         if (next.kind === "screen" && next.predecessor && canFollow(next.roomId) && declined(next)) this.session.write({ type: "subscribe", publicationId: next.id, enabled: false });
       }
     }
+    this.reconcileAutoWatch(state);
     const previousRooms = previous?.channel.rooms;
     for (const [id, watch] of this.watching) {
       const publication = state.publications.find(value => value.id === id);
@@ -726,6 +752,7 @@ export class SourceViewing {
   }
 
   release(): void {
+    this.autoWatched.clear();
     for (const id of this.watching.keys()) this.retire(id);
   }
 

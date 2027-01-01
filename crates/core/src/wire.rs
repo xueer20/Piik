@@ -16,6 +16,12 @@ pub const WATCH_RATE_LIMIT: f64 = 16.0;
 // Source-admission bounds for an encoded media fragment and an in-memory manifest.
 pub const WATCH_MEDIA_FRAGMENT_BYTES: usize = 60_000_000;
 pub const WATCH_MEDIA_MANIFEST_BYTES: usize = 1024 * 1024;
+/// Largest soundboard clip accepted from a client: a 10-second MP3 at 320 kbps is about 400 KiB.
+pub const SOUNDBOARD_AUDIO_BYTES: usize = 1024 * 1024;
+/// Base64 of the largest clip, its metadata and JSON framing.
+pub const SOUNDBOARD_UPLOAD_FRAME_BYTES: usize = 2 * 1024 * 1024;
+/// Soundboard clip length limit in milliseconds.
+pub const SOUNDBOARD_MAX_DURATION_MS: u32 = 10_000;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(
@@ -310,6 +316,29 @@ pub enum Command {
         muted: bool,
         deafened: bool,
     },
+    SoundboardList {
+        room_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        follow: Option<bool>,
+    },
+    SoundboardUpload {
+        room_id: String,
+        id: Uuid,
+        name: String,
+        audio: String,
+    },
+    SoundboardDelete {
+        room_id: String,
+        id: Uuid,
+    },
+    SoundboardGet {
+        room_id: String,
+        id: Uuid,
+    },
+    SoundboardPlay {
+        room_id: String,
+        id: Uuid,
+    },
     Signal {
         pair_id: Uuid,
         payload: Signal,
@@ -404,6 +433,7 @@ impl Request {
         let limit = match object.get("type").and_then(Value::as_str) {
             Some("conversation") => Some(crate::conversation::CONVERSATION_FRAME_BYTES),
             Some("observe_files") => Some(CHANNEL_MESSAGE_BYTES),
+            Some("soundboard_upload") => Some(SOUNDBOARD_UPLOAD_FRAME_BYTES),
             _ => None,
         };
         if limit.is_some_and(|limit| frame_bytes > limit) {
@@ -1757,6 +1787,17 @@ pub enum ScreenCopyAnswer {
     Unknown,
 }
 
+/// One uploaded soundboard clip, shared with the channel and owned by the member who added it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundboardSound {
+    pub id: Uuid,
+    pub owner_id: Uuid,
+    pub name: String,
+    pub duration_ms: u32,
+    pub created_at: u64,
+}
+
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
@@ -1938,6 +1979,20 @@ pub enum Event {
     Conversation {
         packet: crate::conversation::ConversationPacket,
     },
+    /// Live library updates for clients that explicitly requested them.
+    SoundboardLibrary {
+        room_id: String,
+        sounds: Vec<SoundboardSound>,
+    },
+    /// A member played a soundboard clip to everyone in a room's voice session.
+    SoundboardPlay {
+        room_id: String,
+        id: Uuid,
+        name: String,
+        user_id: Uuid,
+        play_id: Uuid,
+        time: u64,
+    },
     Signal {
         pair_id: Uuid,
         payload: Signal,
@@ -1986,6 +2041,8 @@ pub enum ReplyResult {
     Invite { key: String },
     RoomCode { code: String },
     InviteState { invitation: RoomInvitation },
+    Soundboard { sounds: Vec<SoundboardSound> },
+    SoundboardAudio { id: Uuid, audio: String },
     Error { code: String },
     #[serde(other, rename = "unknown_outcome")]
     Unknown,
@@ -2057,6 +2114,12 @@ pub struct ScreenInfo {
 pub struct ScreenSource {
     pub kind: ScreenSourceKind,
     pub name: Option<String>,
+    /// True for an audio-only share (device sound without a picture).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_only: Option<bool>,
+    /// The music application an audio-only share captures; absent for whole-device sound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
 }
 /// Capture origin carried as descriptive metadata of a screen publication.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
