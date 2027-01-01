@@ -1290,9 +1290,10 @@ impl RoomRuntime {
     ) -> Result<(), &'static str> {
         self.authorize(member, RoomPermission::Read)?;
         validate_video_settings(kind, video_settings)?;
-        // An audio-only source marks a voice publication as the room's music share:
-        // it rides the voice family without a microphone behind it.
-        let music = kind == Kind::Voice && source.as_ref().is_some_and(|source| source.audio_only == Some(true));
+        // A music source marks a voice publication as the room's music share: it
+        // rides the voice family on its own audio channel, without a microphone
+        // behind it and without a picture expectation.
+        let music = kind == Kind::Voice && source.as_ref().is_some_and(ScreenSource::is_music);
         if previous_id == Some(id) || kind == Kind::Voice && previous_id.is_some() {
             return Err("invalid_screen_publication");
         }
@@ -1309,8 +1310,7 @@ impl RoomRuntime {
             // One microphone voice and at most one music voice per session.
             let published = |music: bool| self.publications.values().any(|publication| {
                 publication.info.session_id == session && publication.info.kind == Kind::Voice
-                    && publication.info.screen.as_ref()
-                        .is_some_and(|screen| screen.source.audio_only == Some(true)) == music
+                    && publication.info.is_music_share() == music
             });
             if kind == Kind::Voice && published(music) {
                 return Err("source_already_published");
@@ -1325,6 +1325,10 @@ impl RoomRuntime {
                             source: source.ok_or("invalid_screen_source")?,
                             title: None,
                         }),
+                        // A voice publication carries its music source and title as the
+                        // room's own description of the share; the wire flattens them onto
+                        // the publication, so the music share never takes a screen's
+                        // predecessor or direct limit.
                         Kind::Voice => source.map(|source| crate::wire::ScreenInfo {
                             predecessor: None,
                             direct_limit: None,
@@ -5498,7 +5502,7 @@ mod tests {
         let (mut room, endpoints) = screen_room();
         let member = endpoints[&id(3)].member;
         let music = || crate::wire::ScreenSource {
-            kind: crate::wire::ScreenSourceKind::screen(),
+            kind: crate::wire::ScreenSourceKind::music(),
             name: None,
             audio_only: Some(true),
             app: Some("music".into()),
@@ -5514,13 +5518,75 @@ mod tests {
         room.publish(member, id(3), id(12), Kind::Voice, None, None, None).unwrap();
         let publication = room.publication(id(11)).unwrap();
         assert!(publication.kind == Kind::Voice);
-        assert_eq!(publication.screen.as_ref().unwrap().source.audio_only, Some(true));
+        // The share keeps its music-native name: a music source on a voice publication.
+        assert!(publication.is_music_share());
+        assert_eq!(publication.screen.as_ref().unwrap().source.kind, crate::wire::ScreenSourceKind::music());
         // A voice member subscribes to both shares automatically, like any voice.
         let subscriptions = room.subscriptions(id(1));
         assert!(subscriptions.contains(&id(11)) && subscriptions.contains(&id(12)));
         // Leaving voice retires the music share with the room's other voices.
         room.set_voice(member, id(3), false, true, false).unwrap();
         assert!(room.publication(id(11)).is_none());
+    }
+
+    #[test]
+    fn a_legacy_audio_only_source_still_reads_as_music() {
+        let id = Uuid::from_u128;
+        let (mut room, endpoints) = screen_room();
+        let member = endpoints[&id(4)].member;
+        // An older publisher marks its music share with an audio-only source of the
+        // screen kind. While versions are mixed the room keeps reading it as music,
+        // so the share keeps the voice family's exemptions and its own audio channel.
+        let legacy = || crate::wire::ScreenSource {
+            kind: crate::wire::ScreenSourceKind::screen(),
+            name: None,
+            audio_only: Some(true),
+            app: None,
+        };
+        assert!(legacy().is_music());
+        room.set_voice(member, id(4), false, true, false).unwrap();
+        room.publish(member, id(4), id(21), Kind::Voice, None, Some(legacy()), None).unwrap();
+        let publication = room.publication(id(21)).unwrap();
+        assert!(publication.is_music_share());
+        // The one-music-per-session rule sees it as the music slot, not a microphone.
+        assert_eq!(room.publish(member, id(4), id(22), Kind::Voice, None, Some(music_source()), None), Err("source_already_published"));
+    }
+
+    #[test]
+    fn a_music_share_and_a_screen_share_retire_independently() {
+        let id = Uuid::from_u128;
+        let (mut room, endpoints) = screen_room();
+        let member = endpoints[&id(3)].member;
+        let screen_source = || crate::wire::ScreenSource {
+            kind: crate::wire::ScreenSourceKind::screen(),
+            name: None,
+            audio_only: None,
+            app: None,
+        };
+        room.set_voice(member, id(3), true, true, false).unwrap();
+        room.publish(member, id(3), id(11), Kind::Voice, None, Some(music_source()), None).unwrap();
+        room.publish(member, id(3), id(12), Kind::Screen, None, Some(screen_source()), None).unwrap();
+        // Ending the screen share leaves the room's music share in place.
+        assert_eq!(room.unpublish(id(3), id(12)), Ok(true));
+        assert!(room.publication(id(11)).is_some_and(|publication| publication.is_music_share()));
+        // Ending the music share leaves a screen share in place.
+        room.publish(member, id(3), id(12), Kind::Screen, None, Some(screen_source()), None).unwrap();
+        assert_eq!(room.unpublish(id(3), id(11)), Ok(true));
+        assert!(room.publication(id(12)).is_some());
+        // Leaving voice retires the music share but never the screen share.
+        room.publish(member, id(3), id(11), Kind::Voice, None, Some(music_source()), None).unwrap();
+        room.set_voice(member, id(3), false, true, false).unwrap();
+        assert!(room.publication(id(11)).is_none());
+        assert!(room.publication(id(12)).is_some());
+    }
+
+    fn music_source() -> crate::wire::ScreenSource {
+        crate::wire::ScreenSource {
+            kind: crate::wire::ScreenSourceKind::music(),
+            name: None,
+            audio_only: Some(true),
+            app: Some("music".into()),
+        }
     }
 
     #[test]

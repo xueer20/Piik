@@ -9,6 +9,9 @@ export interface ConnectionDetail {
   key: string;
   connectionId: string;
   media: "video" | "audio";
+  /** The row carries the room's listen-together music share, which keeps its own
+   *  category instead of joining a picture's or a microphone's group. */
+  music?: boolean;
   label: string;
   /** Who is at the other end. */
   peer?: string;
@@ -50,11 +53,11 @@ export function RouteGlyph({ route }: { route: "p2p" | "sfu" }) {
   </Tooltip>;
 }
 
-function ConnectionDetailHeading({ media, label, direction, note, routes = [] }: Pick<ConnectionDetail,
-  "media" | "label" | "direction" | "note"> & { routes?: readonly ("p2p" | "sfu")[] }) {
+function ConnectionDetailHeading({ media, music, label, direction, note, routes = [] }: Pick<ConnectionDetail,
+  "media" | "label" | "direction" | "note"> & { music?: boolean; routes?: readonly ("p2p" | "sfu")[] }) {
   return <div className="lr-media-detail-head">
     <span className="lr-meter-tag">
-      <Glyph name={media === "audio" ? "headphones" : "tv"} size={17} />
+      <Glyph name={music ? "music" : media === "audio" ? "headphones" : "tv"} size={17} />
       <span className="lr-media-direction"><Glyph name={direction === "send" ? "arrowUp" : "arrowDown"} size={12} /></span>
       <span className="lr-cap">{label}</span>
     </span>
@@ -63,7 +66,8 @@ function ConnectionDetailHeading({ media, label, direction, note, routes = [] }:
   </div>;
 }
 
-// Four presentation categories; physical connections and their observations
+// Four presentation categories, plus the room's listen-together music share as its
+// own; physical connections and their observations
 // remain independent and retain their full detail beneath the summaries.
 export function ConnectionDetails({ rows, nested = false }: {
   rows: readonly ConnectionDetail[];
@@ -73,35 +77,47 @@ export function ConnectionDetails({ rows, nested = false }: {
   const { t } = useCopy();
   const [showDetails, setShowDetails] = useState(false);
   const detailsId = useId();
+  const visible = rows.filter(row => !row.detailOnly);
+  // The music share keeps its own category whatever family or version published it.
+  const musicRows = visible.filter(row => row.music);
+  const otherRows = visible.filter(row => !row.music);
   const groups = (["video", "audio"] as const).flatMap(media => (["receive", "send"] as const).flatMap(direction => {
-    const members = rows.filter(row => !row.detailOnly && row.media === media && row.direction === direction);
+    const members = otherRows.filter(row => row.media === media && row.direction === direction);
     if (!members.length) return [];
     const details = media === "video" && members.length === 1 ? secondaryMetrics(members[0]!.metrics, direction, t, media, members[0]!.presentation) : [];
-    return [{ key: `${media}/${direction}`, media, direction, members, details }];
+    return [{ key: `${media}/${direction}`, media, direction, members, details, music: false }];
   }));
-  const groupLabel = ({ media, direction }: typeof groups[number]) => t(media === "video"
-    ? direction === "send" ? "stats.pictureSend" : "stats.pictureReceive"
-    : direction === "send" ? "stats.voiceSend" : "stats.voiceReceive");
+  const musicGroups = (["receive", "send"] as const).flatMap(direction => {
+    const members = musicRows.filter(row => row.direction === direction);
+    if (!members.length) return [];
+    return [{ key: `music/${direction}`, media: "audio" as const, direction, members, details: [] as typeof groups[number]["details"], music: true }];
+  });
+  const allGroups = [...groups, ...musicGroups];
+  const groupLabel = (group: typeof allGroups[number]) => group.music
+    ? t(group.direction === "send" ? "stats.musicSend" : "stats.musicReceive")
+    : t(group.media === "video"
+      ? group.direction === "send" ? "stats.pictureSend" : "stats.pictureReceive"
+      : group.direction === "send" ? "stats.voiceSend" : "stats.voiceReceive");
   const extraDetails = rows.filter(row => row.detailOnly);
-  const expandable = extraDetails.length > 0 || groups.some(group =>
+  const expandable = extraDetails.length > 0 || allGroups.some(group =>
     group.media === "audio" || group.members.length > 1 || group.details.length > 0);
   const rawDetail = (row: ConnectionDetail, primary = true) => <section className="lr-media-detail" key={row.key} role="group" aria-label={row.label}>
-    <ConnectionDetailHeading media={row.media} label={row.label} direction={row.direction} note={row.note} routes={row.route ? [row.route] : []} />
+    <ConnectionDetailHeading media={row.media} music={row.music} label={row.label} direction={row.direction} note={row.note} routes={row.route ? [row.route] : []} />
     <MetricCells metrics={row.metrics} presentation={row.presentation} direction={row.direction} media={row.media} primary={primary} />
   </section>;
-  const groupDetails = (group: typeof groups[number]) => group.members.length > 1 || group.media === "audio"
+  const groupDetails = (group: typeof allGroups[number]) => group.members.length > 1 || group.media === "audio"
     ? <div className="lr-connection-paths">{group.members.map(row => rawDetail(row, group.members.length > 1))}</div>
     : group.details.length > 0 && <MetricGroups groups={group.details} />;
   if (!rows.length) return null;
   return <div className="lr-connection-details" role="group" aria-label={t("host.details")}>
     <div className="lr-connection-details-body">
-      {groups.map(group => {
+      {allGroups.map(group => {
         const note = group.members.length === 1 ? group.members[0]!.note : undefined;
         const label = groupLabel(group);
         const routes = [...new Set(group.members.flatMap(row => row.route ? [row.route] : []))];
         return <section className="lr-media-detail lr-connection-summary" key={group.key} role="group" aria-label={label}
           data-media={group.media} data-direction={group.direction}>
-          <ConnectionDetailHeading media={group.media} direction={group.direction} label={label}
+          <ConnectionDetailHeading media={group.media} music={group.music} direction={group.direction} label={label}
             routes={routes} note={note} />
           <ConnectionSummaryCells samples={connectionMetricSamples(group.members)} media={group.media} direction={group.direction}
             excludePictureSummary={nested && group.media === "video"} />
@@ -112,10 +128,10 @@ export function ConnectionDetails({ rows, nested = false }: {
     </div>
     {expandable && !nested && <MetricDetailsToggle expanded={showDetails} onToggle={setShowDetails} controls={detailsId} />}
     {expandable && !nested && showDetails && <div className="lr-connection-details-body" id={detailsId}>
-      {groups.map(group => {
+      {allGroups.map(group => {
         const details = groupDetails(group);
         return details && <section className="lr-media-detail" key={group.key} role="group" aria-label={groupLabel(group)}>
-          <ConnectionDetailHeading media={group.media} direction={group.direction} label={groupLabel(group)} />
+          <ConnectionDetailHeading media={group.media} music={group.music} direction={group.direction} label={groupLabel(group)} />
           {details}
         </section>;
       })}

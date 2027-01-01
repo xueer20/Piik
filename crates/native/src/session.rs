@@ -346,13 +346,12 @@ impl RoomTurns {
         socket: &mut Writer<'_>,
     ) -> Result<()> {
         // A room can recover a committed Publish after its caller has retired.
-        // Only a real producer or its current request owns that screen.
-        // An audio-only share keeps the voice family, but retires with its capture.
+        // Only a real producer or its current request owns that share.
+        // The music share keeps the voice family, but retires with its capture.
         let screens: Vec<_> = self.snapshot.borrow().iter()
             .flat_map(|state| &state.publications)
             .filter(|p| p.session_id == self.local
-                && (p.kind == Kind::Screen || (p.kind == Kind::Voice
-                    && p.screen.as_ref().is_some_and(|screen| screen.source.audio_only == Some(true))))
+                && (p.kind == Kind::Screen || p.is_music_share())
                 && !pending.values().any(|request| request.publication_id() == p.id))
             .map(|p| p.id)
             .collect();
@@ -2825,7 +2824,7 @@ impl Session {
             return Ok(());
         }
         // An audio-only share (device or application sound) is the room's music:
-        // it publishes in the voice family, marked by its audio-only source.
+        // it publishes in the voice family, marked by its music-native source.
         let audio_only = live.await_peer(&self.pending_captures, socket, |peers| {
             peers.capture_audio_only(request.capture_id)
         }).await?;
@@ -2837,8 +2836,7 @@ impl Session {
                 p.id == request.scope.publication_id
                     && p.session_id == live.session
                     && (p.kind == kind
-                        || (audio_only && p.kind == Kind::Voice
-                            && p.screen.as_ref().is_some_and(|screen| screen.source.audio_only == Some(true))))
+                        || (audio_only && p.kind == Kind::Voice && p.is_music_share()))
             })
         });
         if request.retaining && publication_exists {
@@ -2857,7 +2855,7 @@ impl Session {
                     previous_id: None,
                     source: Some(if audio_only {
                         ScreenSource {
-                            kind: piik_core::wire::ScreenSourceKind::screen(),
+                            kind: piik_core::wire::ScreenSourceKind::music(),
                             name: None,
                             audio_only: Some(true),
                             app: None,
@@ -2963,9 +2961,7 @@ impl Session {
                     publication.id == request.scope.publication_id
                         && publication.room_id == request.scope.room_id
                         && publication.session_id == live.session
-                        && (publication.kind == Kind::Screen || (publication.kind == Kind::Voice
-                            && publication.screen.as_ref()
-                                .is_some_and(|screen| screen.source.audio_only == Some(true))))
+                        && (publication.kind == Kind::Screen || publication.is_music_share())
                 })
         });
         if !owned {
@@ -3035,10 +3031,7 @@ impl Session {
                     publication.id == publication_id
                         && publication.room_id == request.scope.room_id
                         && publication.session_id == live.session
-                        && (matches!(publication.kind, Kind::Screen)
-                            || (publication.kind == Kind::Voice
-                                && publication.screen.as_ref()
-                                    .is_some_and(|screen| screen.source.audio_only == Some(true))))
+                        && (matches!(publication.kind, Kind::Screen) || publication.is_music_share())
                 })
                 .cloned()
         });
@@ -3473,8 +3466,7 @@ impl Session {
             impact.rooms = live.room.rooms.values().any(|slot| slot.binding().is_some());
             impact.sharing = live.room.snapshot.borrow().as_ref().is_some_and(|state|
                 state.publications.iter().any(|p| p.session_id == live.session
-                    && (p.kind == Kind::Screen || (p.kind == Kind::Voice
-                        && p.screen.as_ref().is_some_and(|screen| screen.source.audio_only == Some(true))))));
+                    && (p.kind == Kind::Screen || p.is_music_share())));
         }
         #[cfg(feature = "capture")]
         { impact.sharing |= self.retained.is_sharing(); }
@@ -4160,8 +4152,7 @@ impl Session {
             let binding = capture_binding(&state, &desired.room_id);
             if entered && binding.is_none() { continue; }
             let current = state.publications.iter().find(|p| p.id == desired.id && p.room_id == desired.room_id
-                && p.session_id == live.session && (p.kind == Kind::Screen || (p.kind == Kind::Voice
-                    && p.screen.as_ref().is_some_and(|screen| screen.source.audio_only == Some(true)))));
+                && p.session_id == live.session && (p.kind == Kind::Screen || p.is_music_share()));
             let screen = desired.screen.as_ref().ok_or_else(|| anyhow!("invalid_screen_publication"))?;
             let (step, command) = if !entered {
                 (RestoreCaptureStep::Enter, Command::EnterRoom { room_id: desired.room_id.clone(), password: None, invite_key: None })

@@ -1,5 +1,6 @@
 import { memberName, duplicateMemberNames } from "../member-name";
 import type { ChannelSnapshot, ChannelTopology, ChannelUser } from "../protocol";
+import { isMusicSource } from "../protocol";
 import { profileAvatar } from "../presentation";
 import type { NativePreparation } from "../app-link";
 import type { ChannelConnectionSample } from "../types";
@@ -314,8 +315,12 @@ export function channelConnectionRows(state: ChannelSnapshot, sessionId: string,
       : sample.direction === "receive" ? (transit ? t("connection.fromRelay") : t("voice.details.receiveFrom", { name: peer }))
       : whole(publication.sessionId) !== whole(sample.ownerSessionId) ? t("voice.details.forwardTo", { source, name: peer })
       : transit ? t("connection.toRelay") : t("voice.details.sendTo", { name: peer });
+    // The room's music share keeps its own category: its rows read as audio and never
+    // join a picture's source sound, in either family or on a legacy screen share.
+    const music = isMusicSource(publication.source);
     return [{ key: `${sample.ownerSessionId}/${sample.flowId}/${sample.metrics.rtpStatsId}`, connectionId: sample.connectionId,
-      media: publication.kind === "voice" ? "audio" : "video", direction: sample.direction,
+      media: publication.kind === "voice" || music ? "audio" : "video", direction: sample.direction,
+      music: music || undefined,
       note: sampleNote(t, display && !shared ? "connection.networkSample" : undefined, sample.sampleAgeMs),
       sampleAgeMs: sample.sampleAgeMs,
       localDisplay: localDisplay || undefined,

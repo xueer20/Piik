@@ -934,6 +934,35 @@ mod tests {
     }
 
     #[test]
+    fn the_music_share_rides_voice_forwarding_without_taking_a_screen_slot() {
+        use crate::wire::{FlowBinding, PublicationInfo, ScreenInfo, ScreenSource, ScreenSourceKind};
+        let id = Uuid::from_u128;
+        let mut state = four_copies();
+        // The room's music share: a voice publication with a music-native source.
+        state.publications.push(PublicationInfo {
+            screen: Some(ScreenInfo { predecessor: None, direct_limit: None,
+                source: ScreenSource { kind: ScreenSourceKind::music(), name: None, audio_only: Some(true), app: Some("music".into()) },
+                title: None }),
+            id: id(3), room_id: "r".into(), session_id: id(1), user_id: id(1),
+            kind: Kind::Voice, paused: false, audience: vec![], video_settings: None,
+        });
+        assert!(state.publications[1].is_music_share());
+        // It sends beside the screen shares over the same pair.
+        state.pairs[0].outgoing.push(FlowBinding {
+            id: id(34), publication_id: id(3), input_flow_id: None,
+            selected: true, presentation: false,
+        });
+        let mut budget = ForwardingBudget::default();
+        budget.apply(None, &mut state);
+        // The music flow is never a screen-copy proposal: it keeps sending with the
+        // first two auto screens while the remaining screens wait for capacity checks.
+        let sent: Vec<_> = state.pairs.iter().flat_map(|p| &p.outgoing).map(|f| f.id).collect();
+        assert!(sent.contains(&id(34)), "the music share keeps its own voice-channel flow");
+        assert_eq!(sent.len(), 3);
+        assert!(!budget.screen_copies.contains(&(id(10), id(34))));
+    }
+
+    #[test]
     fn a_paused_extra_is_not_a_send_proof_for_another_live_screen() {
         let id = Uuid::from_u128;
         let mut state = four_copies();

@@ -1,6 +1,6 @@
 import { hasPeerTransport } from "../webrtc/availability";
 import { ByteDelivery } from "./byte-delivery";
-import { can, watchEntryURL, type ChannelRequest } from "./protocol";
+import { can, isMusicSource, watchEntryURL, type ChannelRequest } from "./protocol";
 import { PRODUCT_VERSION } from "./product-version";
 import { ChannelMedia } from "./media";
 import { ForwardingPlan } from "./forwarding-plan";
@@ -599,11 +599,11 @@ export class ChannelSession {
   /** Keeps this member's music share title on the track the music application is playing. */
   readonly listenTogether = new ListenTogether({
     ownShare: () => {
-      // The music share rides the voice family, marked by its audio-only source;
+      // The music share rides the voice family, marked by its music-native source;
       // a legacy screen share keeps the same shape.
       const publication = this.view.state?.publications.find(value =>
         (value.kind === "screen" || value.kind === "voice") && this.view.ownedScreens.has(value.id)
-          && value.source?.audioOnly === true && !!value.source.app);
+          && isMusicSource(value.source) && !!value.source?.app);
       return publication
         ? { id: publication.id, app: publication.source?.app ?? null, name: publication.source?.name ?? null, title: publication.title ?? null }
         : undefined;

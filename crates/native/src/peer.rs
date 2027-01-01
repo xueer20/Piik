@@ -1200,8 +1200,8 @@ struct Driver {
     local_producers: HashMap<Uuid, PreparedSource>,
     #[cfg(feature = "capture")]
     capture_audio: HashMap<Uuid, (CaptureScope, crate::media::local::AudioProducer)>,
-    /// Device-sound shares carry no picture worker; their lease ids live here so commit can answer without one.
-    audio_only_shares: HashMap<Uuid, (Uuid, crate::capture::Target)>,
+    /// The room's music shares carry no picture worker; their lease ids live here so commit can answer without one.
+    music_shares: HashMap<Uuid, (Uuid, crate::capture::Target)>,
     /// Voice SourceReady that arrived before its publication existed; installed at commit.
     pending_audio_sources: Vec<SourceReady>,
     preparation_updates: Option<PreparationUpdates>,
@@ -1296,7 +1296,7 @@ impl NativePeers {
                 local_producers: HashMap::new(),
                 #[cfg(feature = "capture")]
                 capture_audio: HashMap::new(),
-                audio_only_shares: HashMap::new(),
+                music_shares: HashMap::new(),
                 pending_audio_sources: Vec::new(),
                 #[cfg(all(
                     feature = "capture",
@@ -2561,8 +2561,8 @@ impl Driver {
                 error
             })?;
             let lease_id = Uuid::new_v4();
-            self.audio_only_shares.insert(lease_id, (publication, share_target));
-            // Audio-only shares admit no encoder; publish the requested codec so the
+            self.music_shares.insert(lease_id, (publication, share_target));
+            // Music shares admit no encoder; publish the requested codec so the
             // app layer can finish preparing the picture-free lease.
             let (encoding_tx, encoding_rx) = watch::channel(None);
             let _ = encoding_tx.send(Some((mode.initial(), mode, execution)));
@@ -2720,9 +2720,9 @@ impl Driver {
                             .is_some_and(|(pending, control)| {
                                 *pending == id && !control.is_stopped()
                             })))
-        }) || self.audio_only_shares.contains_key(&id)
-            // An audio-only lease names its publication as producer: later edits arrive by that id.
-            || self.audio_only_shares.values().any(|(publication, _)| *publication == id);
+        }) || self.music_shares.contains_key(&id)
+            // A music lease names its publication as producer: later edits arrive by that id.
+            || self.music_shares.values().any(|(publication, _)| *publication == id);
         #[cfg(not(feature = "capture"))]
         {
             let _ = (id, selected);
@@ -2732,9 +2732,9 @@ impl Driver {
 
     fn capture_audio_only(&self, id: Uuid) -> bool {
         #[cfg(feature = "capture")]
-        return self.audio_only_shares.contains_key(&id)
-            // An audio-only lease names its publication as producer: later edits arrive by that id.
-            || self.audio_only_shares.values().any(|(publication, _)| *publication == id);
+        return self.music_shares.contains_key(&id)
+            // A music lease names its publication as producer: later edits arrive by that id.
+            || self.music_shares.values().any(|(publication, _)| *publication == id);
         #[cfg(not(feature = "capture"))]
         {
             let _ = id;
@@ -2750,7 +2750,7 @@ impl Driver {
         }
         #[cfg(feature = "capture")]
         {
-            if let Some((publication_id, target)) = self.audio_only_shares.get(&id).cloned() {
+            if let Some((publication_id, target)) = self.music_shares.get(&id).cloned() {
                 anyhow::ensure!(
                     self.publications
                         .get(&publication_id)
@@ -4756,10 +4756,10 @@ impl Driver {
                         && capture.producer.owns(ready.source.id, ready.source.kind)
                 });
                 if !owned {
-                    // Audio-only shares own no picture worker: install the voice
+                    // Music shares own no picture worker: install the music
                     // source straight away so the room flow carries it.
                     if !self
-                        .audio_only_shares
+                        .music_shares
                         .values()
                         .any(|(publication_id, _)| {
                             *publication_id == ready.source.publication_id
@@ -4808,7 +4808,7 @@ impl Driver {
         let Some(publication_kind) = self.publications.get(&publication).map(|p| p.kind) else {
             // The publication appears only at commit; keep audio-only voices until then.
             if self
-                .audio_only_shares
+                .music_shares
                 .values()
                 .any(|(publication_id, _)| *publication_id == publication)
             {

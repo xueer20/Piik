@@ -84,7 +84,7 @@ impl Fixture {
             local_producers: HashMap::new(),
             #[cfg(feature = "capture")]
             capture_audio: HashMap::new(),
-            audio_only_shares: HashMap::new(),
+            music_shares: HashMap::new(),
             pending_audio_sources: Vec::new(),
             #[cfg(all(
                 feature = "capture",

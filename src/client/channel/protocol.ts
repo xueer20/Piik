@@ -85,9 +85,18 @@ export const roomSchema = z.object({
 });
 export const roomSummarySchema = roomSchema.pick({ id: true, name: true, icon: true, creatorId: true, access: true, hidden: true, hasPassword: true, voiceBitrate: true, relayCapacity: true });
 export const screenSourceSchema = z.object({ kind: shortWireKey, name: z.string().nullable(), audioOnly: z.boolean().optional(), app: z.string().optional() });
+export type ScreenSource = z.infer<typeof screenSourceSchema>;
+/** The music-native label of the room's listen-together share. The wire keeps the source
+ *  kind an open short key, so an older client parses it without failing its schema. */
+export const MUSIC_SOURCE_KIND = "music";
+/** Whether a source names the room's listen-together music share: an audio-only share.
+ *  The `audioOnly` marker stays the fallback every client already understands, so a legacy
+ *  publisher's source with a screen kind still reads as music while versions are mixed. */
+export function isMusicSource(source: ScreenSource | null | undefined): boolean {
+  return !!source && (source.audioOnly === true || source.kind === MUSIC_SOURCE_KIND);
+}
 export const soundboardSoundSchema = z.object({ id, ownerId: id, name: z.string(), durationMs: z.number().int().nonnegative(), createdAt: z.number().int().nonnegative() });
 export type SoundboardSound = z.infer<typeof soundboardSoundSchema>;
-export type ScreenSource = z.infer<typeof screenSourceSchema>;
 export interface ScreenDescription { source: ScreenSource; videoSettings: VideoSettings }
 const viewSourceSchema = z.object({ kind: z.enum(["screen", "watch"]), id });
 export type ViewSource = z.infer<typeof viewSourceSchema>;
@@ -106,7 +115,8 @@ const publicationBaseSchema = z.object({
 });
 export const publicationSchema = z.preprocess(readPredecessor, z.discriminatedUnion("kind", [
   publicationBaseSchema.extend({ kind: z.literal("screen"), predecessor: viewSourceSchema.optional(), directLimit: z.uint32().optional(), videoSettings: videoSettingsSchema.optional(), source: screenSourceSchema, title: z.string().nullable() }),
-  // A voice publication carries its audio-only source when it is the room's music share.
+  // A voice publication carries its music-native source when it is the room's
+  // listen-together music share, on its own audio channel.
   publicationBaseSchema.extend({ kind: z.literal("voice"), directLimit: z.never().optional(), videoSettings: z.never().optional(), source: screenSourceSchema.optional(), title: z.string().nullable().optional(), audience: z.array(z.never()).max(0) }),
 ]));
 // RFC 6838 section 4.2 type/subtype names. Inline renditions have their own decoder contract.

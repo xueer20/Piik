@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef } from "react";
 import { receivedVoicePublications } from "./presentation";
 import type { ChannelController } from "./types";
 import type { ChannelPublication, ChannelSnapshot } from "./protocol";
+import { isMusicSource } from "./protocol";
 
 export function canHearVoice(state: ChannelSnapshot, sessionId: string | null, { roomId, sessionId: speaker }: ChannelPublication): boolean {
   return state.voice.some(voice => voice.roomId === roomId && voice.sessionId === speaker && !voice.muted)
@@ -49,9 +50,9 @@ export function roomVoiceCandidates(state: ChannelSnapshot, sessionId: string | 
   const self = members.find(voice => voice.sessionId === sessionId);
   if (!self || self.deafened) return [];
   const speakers = new Set(members.filter(voice => voice.sessionId !== sessionId && !voice.muted).map(voice => voice.sessionId));
-  // The room's music share rides the voice family but is not a microphone voice.
+  // The room's music share rides the voice family on its own audio channel, not a microphone voice.
   return state.publications.filter(publication => publication.kind === "voice" && publication.roomId === roomId
-    && publication.source?.audioOnly !== true && !publication.paused && speakers.has(publication.sessionId));
+    && !isMusicSource(publication.source) && !publication.paused && speakers.has(publication.sessionId));
 }
 
 /** The voices this listener asked for and does not hear yet. A room's connecting line is about the first of them. */

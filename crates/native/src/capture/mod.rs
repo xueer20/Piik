@@ -811,10 +811,17 @@ impl Target {
             || (cfg!(target_os = "windows")
                 && matches!(self.kind, TargetKind::Display | TargetKind::Device | TargetKind::Application));
         let name = self.title_for(piik_core::wire::NAME_UTF16_LIMIT);
+        let music = matches!(self.kind, TargetKind::Device | TargetKind::Application);
         piik_core::wire::ScreenSource {
-            kind: piik_core::wire::ScreenSourceKind::screen(),
+            // An audio-only share is the room's music: it carries the music-native
+            // source label instead of borrowing the screen one.
+            kind: if music {
+                piik_core::wire::ScreenSourceKind::music()
+            } else {
+                piik_core::wire::ScreenSourceKind::screen()
+            },
             name: (named && !name.is_empty()).then_some(name),
-            audio_only: matches!(self.kind, TargetKind::Device | TargetKind::Application).then_some(true),
+            audio_only: music.then_some(true),
             app: (self.kind == TargetKind::Application)
                 .then(|| self.title_for(piik_core::wire::NAME_UTF16_LIMIT))
                 .filter(|name| !name.is_empty()),
@@ -921,12 +928,17 @@ mod tests {
         let device = super::Target { kind: super::TargetKind::Device, source_id: "0".into(), title: String::new(), pid: 0, creation_time: None };
         assert_eq!(device.screen_source().audio_only, Some(true));
         assert_eq!(device.screen_source().app, None);
+        // An audio-only target carries the music-native source label.
+        assert!(device.screen_source().is_music());
+        assert_eq!(device.screen_source().kind, piik_core::wire::ScreenSourceKind::music());
         let application = super::Target { kind: super::TargetKind::Application, source_id: "42".into(), title: "网易云音乐".into(), pid: 42, creation_time: Some("1".into()) };
         assert_eq!(application.screen_source().audio_only, Some(true));
         assert_eq!(application.screen_source().app.as_deref(), Some("网易云音乐"));
+        assert!(application.screen_source().is_music());
         let window = super::Target { kind: super::TargetKind::Window, source_id: "1".into(), title: String::new(), pid: 0, creation_time: None };
         assert_eq!(window.screen_source().audio_only, None);
         assert_eq!(window.screen_source().app, None);
+        assert!(!window.screen_source().is_music());
         assert_eq!(device.with_catalog_title().title, "Device sound");
         assert_eq!(application.with_catalog_title().title, "网易云音乐");
     }

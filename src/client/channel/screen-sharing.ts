@@ -7,7 +7,7 @@ import type { NativeCaptureSelection } from "../native/capture-selection";
 import { captureCodec, type EncodingExecution, type NativeCaptureTarget } from "../native/wire";
 import { floorVideoCodecs, sendableBetterVideoCodecs, supportsH264Receive, type BrowserVideoCodecMode, type BrowserVideoCodecPreference } from "../webrtc/video-codec";
 import { appliedCaptureCodec, type AppCapture, type ChannelApp, type ChannelRemoteControlState, type NativeCaptureRebound, type NativeCaptureSources, type NativeExternalInputState } from "./app-link";
-import { readableRoom, type ChannelCommand, type ChannelRequest, type ChannelSnapshot, type ScreenSource } from "./protocol";
+import { isMusicSource, readableRoom, type ChannelCommand, type ChannelRequest, type ChannelSnapshot, type ScreenSource } from "./protocol";
 import type { RoomStages } from "./room-stages";
 import type { SourceViewing } from "./source-viewing";
 import type { BrowserPublication, ScreenShare, SourceSelection } from "./stage";
@@ -184,8 +184,8 @@ export class ScreenSharing {
 
   async publish(roomId: string, stream: MediaStream, { audio, profile, codec, camera, source, publicationId, signal }: { signal?: AbortSignal; audio?: HostAudio; profile?: QualityProfile; codec?: BrowserVideoCodecPreference; camera?: boolean; source?: ScreenSource; publicationId?: string } = {}): Promise<string> {
     const id = publicationId ?? newShareId();
-    if (source?.audioOnly && !this.session.voiceJoined(roomId)) {
-      // A device-sound share rides the room's voice session: remote peers only get
+    if (isMusicSource(source) && !this.session.voiceJoined(roomId)) {
+      // A music share rides the room's voice session: remote peers only get
       // a media leg for it once the sharer is joined, so join listen-only first.
       await this.session.joinVoice(roomId, true).catch(() => {});
     }
@@ -635,9 +635,9 @@ export class ScreenSharing {
    */
   private async screenOwnerCommand<C extends ChannelCommand>(publicationId: string, key: string, command: () => C,
     native: (app: ChannelApp, command: C) => Promise<void>): Promise<void> {
-    // The room's music share lives in the voice family, marked by its audio-only source.
+    // The room's music share lives in the voice family, marked by its music-native source.
     const publication = this.session.view().state?.publications.find(value => value.id === publicationId
-      && (value.kind === "screen" || (value.kind === "voice" && value.source?.audioOnly === true)));
+      && (value.kind === "screen" || (value.kind === "voice" && isMusicSource(value.source))));
     if (!publication) throw new Error("publication_unavailable");
     if (this.session.view().connection !== "connected") throw new Error("disconnected");
     const built = command();
@@ -649,7 +649,7 @@ export class ScreenSharing {
   }
   setPaused = async (publicationId: string, paused: boolean): Promise<void> => {
     const publication = this.session.view().state?.publications.find(value => value.id === publicationId
-      && (value.kind === "screen" || (value.kind === "voice" && value.source?.audioOnly === true)));
+      && (value.kind === "screen" || (value.kind === "voice" && isMusicSource(value.source))));
     if (!publication) throw new Error("publication_unavailable");
     const stage = this.session.stages().get(publication.roomId), share = stage?.screens.get(publicationId);
     if (stage && share?.browser && publication.sessionId === this.session.view().sessionId) {

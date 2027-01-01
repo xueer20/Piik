@@ -30,6 +30,7 @@ import { useAnchoredPopover } from "../../components/living/use-anchored-popover
 import { ChannelUser, ViewingGlyph } from "./ChannelUser";
 import { goneShareText, screenTitle, viewingAppearance, type AudiencePerson, type ShareDisplayTitle } from "../presentation";
 import type { MessageReactions, ScreenSource } from "../protocol";
+import { isMusicSource } from "../protocol";
 import { ChannelContentReactions } from "./ChannelContentReactions";
 import { BrandLoader, BrandMark } from "../../components/living/BrandMark";
 import { WaitingCaption } from "../../components/living/WaitingStatus";
@@ -282,7 +283,7 @@ function SourceOfferAction({ source, primary, disabled, onWatch }: {
 }) {
   const { t } = useCopy();
   let join = () => onWatch(source.id);
-  if (source.kind === "screen" && source.source.audioOnly) return <ChannelAction icon="headphones" label={t("voice.listening.short")}
+  if (source.kind === "screen" && isMusicSource(source.source)) return <ChannelAction icon="headphones" label={t("voice.listening.short")}
     primary={primary} disabled={disabled || !hasPeerTransport()} busy={source.pending} onClick={join} />;
   if (source.kind === "watch") {
     const { receiving } = source;
@@ -743,7 +744,7 @@ export function ChannelStage({ companion, theaterId, onTheater, theaterControls,
               {waitActions}
               {source.pictureFailure && <PictureFailure error={source.pictureFailure} onDismiss={source.clearPictureFailure} />}</div>;
           const screen = waiting ? undefined : source;
-          if (screen?.source.audioOnly) {
+          if (screen && isMusicSource(screen.source)) {
             const app = screen.source.app;
             const listen = !screen.owned && !screen.localSource;
             return <article key={keys.get(screen.id)} ref={measureTile} hidden={screen.hidden} inert={screen.hidden}

@@ -4,7 +4,7 @@ import type { GlyphName } from "../ui/icons";
 import type { ChannelMessage, ChannelPublication, ChannelRoom, ChannelSnapshot, ChannelUser, ChannelUserSummary, ScreenSource, WatchActivity, WatchViewing } from "./protocol";
 import { sharedWatchEmbed, watchEmbedNames } from "./watch-embed-source";
 import type { WatchPlayer } from "./watch-playback";
-import { can } from "./protocol";
+import { can, isMusicSource } from "./protocol";
 import { roomCreationPolicyFor } from "./room-creation";
 import { cannotReceiveVideoCodec, VIDEO_CODEC_NAMES } from "../webrtc/video-codec";
 import type { ChannelView, ReceiveStage } from "./types";
@@ -556,10 +556,11 @@ export function screenAudience(state: ChannelSnapshot, publication: ChannelPubli
 }
 
 /** The voices this session receives in the rooms it talks in, including while it does not listen there.
- *  The room's music share is excluded: it rides the voice family but plays from the studio panel. */
+ *  The room's music share is excluded: it rides the voice family on its own audio channel
+ *  and plays from the studio panel. */
 export function receivedVoicePublications(state: ChannelSnapshot | null, sessionId: string | null, streams: ReadonlyMap<string, MediaStream>) {
   return state?.publications.filter(value => value.kind === "voice" && value.sessionId !== sessionId &&
-    value.source?.audioOnly !== true &&
+    !isMusicSource(value.source) &&
     state.voice.some(member => member.sessionId === sessionId && member.roomId === value.roomId) &&
     state.subscriptions.includes(value.id) && streams.has(value.id)) ?? [];
 }

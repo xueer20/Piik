@@ -3,6 +3,7 @@ import { liveAudioTrack } from "../media/viewer-playback";
 import { panelVideoRows, readRtcSample, rememberVideoQp, videoProgressProbe } from "../lib/debug-webrtc";
 import { observePicture, samePictureAttempt, watchPictureWithdrawal } from "./picture-proof";
 import type { PictureSignal } from "./protocol";
+import { isMusicSource } from "./protocol";
 import { voiceKey } from "./room-recovery";
 import type { ControlAdmission, LaneData } from "./byte-delivery";
 import { currentCandidateGeneration } from "../webrtc/linear-ice-candidate";
@@ -786,7 +787,7 @@ export class ChannelMedia {
     const video = kind === "screen" ? stream.getVideoTracks().find(track => track.readyState !== "ended") : undefined;
     // A strict offer can lose just its video section in the answer. Keep the
     // share's audio mounted without treating it as proof of the picture.
-    const audio = kind === "voice" || (!video && (publication.source?.audioOnly || publication.videoSettings?.strictCodec))
+    const audio = kind === "voice" || (!video && (isMusicSource(publication.source) || publication.videoSettings?.strictCodec))
       ? liveAudioTrack(stream) : undefined;
     const track = video ?? audio;
     const receiver = video ? peer.transport.pc.getReceivers().find(candidate => candidate.track === video) : undefined;
@@ -854,7 +855,7 @@ export class ChannelMedia {
           live: tracks.filter(track => track.readyState === "live").length,
           ended: tracks.filter(track => track.readyState === "ended").length,
         });
-        debugEvent("channel", "flow-track-lost", { flowId: id, expectedKind: kind === "screen" && !publication.source?.audioOnly ? "video" : "audio",
+        debugEvent("channel", "flow-track-lost", { flowId: id, expectedKind: kind === "screen" && !isMusicSource(publication.source) ? "video" : "audio",
           video: counts(stream.getVideoTracks()), audio: counts(stream.getAudioTracks()) });
         input.failed = true;
         this.reportInput(peer, id, input);
@@ -891,7 +892,7 @@ export class ChannelMedia {
       this.refresh();
       return true;
     };
-    if (kind === "voice" || (!video && publication.source?.audioOnly)) {
+    if (kind === "voice" || (!video && isMusicSource(publication.source))) {
       if (audio) ready();
       return;
     }
@@ -1274,7 +1275,7 @@ export class ChannelMedia {
             }
             const tracks = input.stream.getTracks().filter(track => track.readyState !== "ended");
             if (tracks.length) relayMedia.set(flow.inputFlowId, tracks);
-            if (publication.kind === "screen" && !publication.source?.audioOnly) {
+            if (publication.kind === "screen" && !isMusicSource(publication.source)) {
               const relay = priorFailure ? undefined : this.relayCodec(source, flow.inputFlowId, input, strict,
                 publication.paused, screenContentHint(profile?.degradationPreference, profile?.displaySource));
               if (relay?.codec) {
@@ -1298,9 +1299,9 @@ export class ChannelMedia {
           }
           break;
         }
-        // An audio-only source marks a picture-free share in either family: the
+        // A music source marks a picture-free share in either family: the
         // voice family's music share and a legacy screen share alike.
-        outgoing.set(flow.id, { kind: publication.kind, audioOnly: publication.source?.audioOnly === true, stream: stream ?? null, pendingInput,
+        outgoing.set(flow.id, { kind: publication.kind, audioOnly: isMusicSource(publication.source), stream: stream ?? null, pendingInput,
           voice: publication.kind === "voice" ? voiceKey(publication) : undefined,
           profile, fixedVideoCodec: flow.inputFlowId !== null,
           audioBitrate: local?.profile?.maxAudioBitrate, codec, paused: local?.paused ?? publication.paused,
@@ -1571,7 +1572,7 @@ export class ChannelMedia {
       if (senders) for (const flow of outgoing) if (!external(flow)) senders.delete(flow.id);
       const mediaKind = (id: string) => {
         const publication = publications.get(id)!;
-        return publication.kind === "screen" && !publication.source?.audioOnly ? "video" : "audio";
+        return publication.kind === "screen" && !isMusicSource(publication.source) ? "video" : "audio";
       };
       const sample = (flowId: string, direction: "send" | "receive", metrics: ChannelMediaMetric["metrics"]): ChannelMediaMetric => {
         const flow = (direction === "send" ? outgoing : incoming).find(flow => flow.id === flowId)!;

@@ -14446,7 +14446,7 @@ test("the room's music share reconciles as voice and never waits for a picture",
   const tracks = [remoteTrack("audio")];
   const music = remoteStream("music", tracks);
   state.publications = [{ audience: [], id: "music", kind: "voice", roomId: "first", userId: "other", sessionId: "z",
-    paused: false, source: { kind: "screen", name: null, audioOnly: true, app: "music" } } as typeof state.publications[number]];
+    paused: false, source: { kind: "music", name: null, audioOnly: true, app: "music" } } as typeof state.publications[number]];
   state.pairs[0].incoming = [{ id: "music", publicationId: "music", selected: true, inputFlowId: null }];
   state.subscriptions = ["music"];
   media.update("a", state); pc.connected();
@@ -14464,6 +14464,26 @@ test("the room's music share reconciles as voice and never waits for a picture",
     // Its death fails the flow exactly like a microphone voice does, and the stream leaves.
     expect(states()).toEqual([{ type: "flow_state", flowId: "music", pairId: "pair", state: "failed" }]);
     expect(changed.mock.lastCall?.[0].has("music")).toBe(false);
+  } finally { media.reset(); session.close(); }
+});
+
+test("a legacy screen-kind music source still reconciles as voice while versions mix", async () => {
+  const { media, session, pc, sent, state } = await setupRoomMedia();
+  const tracks = [remoteTrack("audio")];
+  const music = remoteStream("music", tracks);
+  state.publications = [{ audience: [], id: "music", kind: "voice", roomId: "first", userId: "other", sessionId: "z",
+    paused: false, source: { kind: "screen", name: null, audioOnly: true, app: "music" } } as typeof state.publications[number]];
+  state.pairs[0].incoming = [{ id: "music", publicationId: "music", selected: true, inputFlowId: null }];
+  state.subscriptions = ["music"];
+  media.update("a", state); pc.connected();
+  try {
+    media.signal("pair", { exchangeId: crypto.randomUUID(), description: { type: "offer", sdp: "music" },
+      tracks: [{ flowId: "music", streamId: "music" }] });
+    await vi.waitFor(() => expect(pc.remoteDescription?.sdp).toBe("music"));
+    pc.ontrack?.({ streams: [music] });
+    // The audio-only marker, not the source's screen kind, keeps it on the voice channel.
+    expect(sent.filter(command => command.type === "flow_state"))
+      .toContainEqual({ type: "flow_state", flowId: "music", pairId: "pair", state: "forwardable" });
   } finally { media.reset(); session.close(); }
 });
 

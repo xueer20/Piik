@@ -9,7 +9,7 @@ import { canRetryRoomRequest, ChannelCommandRejected } from "./channel-requests"
 import type { ChannelInput } from "./input";
 import type { ChannelMedia } from "./media";
 import { playerViewing, type ParticipantViewing } from "./presentation";
-import { can, type ChannelCommand, type ChannelRequest, type ChannelSnapshot, type WatchActivity, type WatchMode, type WatchSource } from "./protocol";
+import { can, isMusicSource, type ChannelCommand, type ChannelRequest, type ChannelSnapshot, type WatchActivity, type WatchMode, type WatchSource } from "./protocol";
 import type { RoomStages } from "./room-stages";
 import { canFollowInRoom, SourceFollowing, type SourceSound } from "./source-following";
 import type { ChannelActions, ChannelView, OpenedPage } from "./types";
@@ -124,13 +124,15 @@ export class SourceViewing {
 
   constructor(private readonly session: SourceViewingPort) {}
 
-  /** Voice members hear device-sound shares automatically; leaving voice or the share ending drops the auto-watch. */
+  /** Voice members hear the music share automatically while it is a legacy screen-kind
+   *  share; the voice family's music share subscribes with the room's voices instead and
+   *  never enters this screen viewer path. */
   private reconcileAutoWatch(state: ChannelSnapshot): void {
     const { sessionId, localScreens } = this.session.view();
     const audible = new Set(state.voice.filter(v => v.sessionId === sessionId && !v.deafened).map(v => v.roomId));
     for (const publication of state.publications) {
       if (publication.kind !== "screen") continue;
-      const audio = publication.source.audioOnly === true && audible.has(publication.roomId)
+      const audio = isMusicSource(publication.source) && audible.has(publication.roomId)
         && publication.sessionId !== sessionId && !localScreens.has(publication.id);
       if (audio && !this.watching.has(publication.id) && !this.autoWatched.has(publication.id)) {
         this.autoWatched.add(publication.id);

@@ -6,6 +6,7 @@ import { Glyph } from "../../ui/icons";
 import { useCopy, type CopyKey } from "../../ui/copy";
 import type { ChannelController } from "../types";
 import type { ChannelPublication } from "../protocol";
+import { isMusicSource } from "../protocol";
 import type { NativeMusicApp, NativeCaptureTarget } from "../../native/wire";
 import { musicNowPlaying } from "../listen-together";
 import { MusicPlayer } from "./ChannelStage";
@@ -16,9 +17,9 @@ function errorCode(error: unknown): string {
 }
 
 type ScreenPublication = Extract<ChannelPublication, { kind: "screen" }>;
-/** The room's music share: an audio-only source, in the voice family or on a legacy screen. */
+/** The room's music share: a music-native source, in the voice family or on a legacy screen. */
 type MusicPublication = ScreenPublication | Extract<ChannelPublication, { kind: "voice" }>;
-const isMusicShare = (value: ChannelPublication): value is MusicPublication => value.source?.audioOnly === true;
+const isMusicShare = (value: ChannelPublication): value is MusicPublication => isMusicSource(value.source);
 
 function userLabel(channel: ChannelController, userId: string, fallback: string): string {
   return channel.state?.users.find(user => user.id === userId)?.name ?? (channel.self?.id === userId ? channel.self.name : fallback);

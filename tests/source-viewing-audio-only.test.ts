@@ -17,8 +17,15 @@ function screenPublication(id: string, userId: string, audioOnly: boolean | unde
   } as unknown as ChannelSnapshot["publications"][number];
 }
 
-/** The room's music share in the voice family: an audio-only source, no microphone. */
+/** The room's music share in the voice family: a music-native source, no microphone. */
 function musicPublication(id: string, userId: string, sessionId: string) {
+  return { id, kind: "voice", roomId: "room", userId, sessionId, paused: false, audience: [],
+    source: { kind: "music", name: null, audioOnly: true, app: "music" },
+  } as unknown as ChannelSnapshot["publications"][number];
+}
+
+/** A legacy publisher's music share: an audio-only source of the screen kind. */
+function legacyMusicPublication(id: string, userId: string, sessionId: string) {
   return { id, kind: "voice", roomId: "room", userId, sessionId, paused: false, audience: [],
     source: { kind: "screen", name: null, audioOnly: true, app: "music" },
   } as unknown as ChannelSnapshot["publications"][number];
@@ -151,9 +158,38 @@ test("a voice-family music share never enters the screen viewer path", async () 
   expect(requests).toEqual([]);
 });
 
+test("a legacy screen-kind music share still rides the screen viewer path while versions mix", async () => {
+  const { viewing, requests } = harness("me");
+  const snapshot = state([voicePublication("voice-1", "me"), legacyMusicPublication("music-1", "other", "z")]);
+  // A legacy publisher keeps its music share in the screen family; the voice member
+  // still hears it through the screen viewer until the publisher moves to the voice family.
+  (viewing as unknown as { reconcileAutoWatch(s: ChannelSnapshot): void }).reconcileAutoWatch(snapshot);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(requests).toEqual([]);
+  const screen = { ...legacyMusicPublication("music-2", "other", "z"), kind: "screen" } as ChannelSnapshot["publications"][number];
+  const legacy = harness("me");
+  const legacySnapshot = state([voicePublication("voice-1", "me"), screen]);
+  (legacy.viewing as unknown as { reconcileAutoWatch(s: ChannelSnapshot): void }).reconcileAutoWatch(legacySnapshot);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(legacy.requests).toEqual([{ type: "subscribe", publicationId: "music-2", enabled: true }]);
+});
+
 test("the room's music share keeps the voice player for microphones", () => {
   const snapshot = state([voicePublication("voice-1", "me"),
     musicPublication("music-1", "other", "z"), micPublication("mic-1", "other", "z")]) as ChannelSnapshot;
+  snapshot.voice = [
+    { roomId: "room", sessionId: "session", muted: false, deafened: false },
+    { roomId: "room", sessionId: "z", muted: false, deafened: false },
+  ];
+  snapshot.subscriptions = ["music-1", "mic-1"];
+  const streams = new Map([["music-1", {} as MediaStream], ["mic-1", {} as MediaStream]]);
+  expect(receivedVoicePublications(snapshot, "session", streams).map(p => p.id)).toEqual(["mic-1"]);
+  expect(roomVoiceCandidates(snapshot, "session", "room").map(p => p.id)).toEqual(["mic-1"]);
+});
+
+test("a legacy music source still reads as music for the voice player", () => {
+  const snapshot = state([voicePublication("voice-1", "me"),
+    legacyMusicPublication("music-1", "other", "z"), micPublication("mic-1", "other", "z")]) as ChannelSnapshot;
   snapshot.voice = [
     { roomId: "room", sessionId: "session", muted: false, deafened: false },
     { roomId: "room", sessionId: "z", muted: false, deafened: false },

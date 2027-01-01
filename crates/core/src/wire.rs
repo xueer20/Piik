@@ -1668,6 +1668,17 @@ pub struct PublicationInfo {
     pub video_settings: Option<VideoSettings>,
 }
 
+impl PublicationInfo {
+    /// The room's listen-together music share: a voice publication whose source is
+    /// music, riding the voice family with its own audio channel. A legacy publisher
+    /// may still mark it with an audio-only source of a screen kind; `is_music` reads
+    /// both while versions are mixed.
+    pub fn is_music_share(&self) -> bool {
+        self.kind == Kind::Voice
+            && self.screen.as_ref().is_some_and(|source| source.source.is_music())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PublicationAudience {
@@ -2314,7 +2325,17 @@ pub struct ScreenSource {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
 }
-/// Capture origin carried as descriptive metadata of a screen publication.
+
+impl ScreenSource {
+    /// Whether this source names the room's listen-together music share: an audio-only
+    /// share, labelled music-native on the wire. The `audio_only` marker stays the
+    /// fallback every client already understands, so a legacy publisher's source with
+    /// a screen kind still reads as music while versions are mixed.
+    pub fn is_music(&self) -> bool {
+        self.audio_only == Some(true) || self.kind == ScreenSourceKind::music()
+    }
+}
+/// Capture origin carried as descriptive metadata of a publication.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(try_from = "String")]
 pub struct ScreenSourceKind(String);
@@ -2322,6 +2343,11 @@ pub struct ScreenSourceKind(String);
 impl ScreenSourceKind {
     pub fn screen() -> Self {
         Self("screen".into())
+    }
+    /// The music-native label of an audio-only share's source. The wire accepts any
+    /// short key, so an older client parses this without failing its schema.
+    pub fn music() -> Self {
+        Self("music".into())
     }
 }
 

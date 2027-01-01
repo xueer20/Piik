@@ -6,16 +6,17 @@ import { describe, expect, it, vi } from "vitest";
 import { ChannelConnectionReport, ChannelConnections, WatchConnectionStatus } from "../src/client/channel/components/ChannelConnections";
 import { ChannelStage } from "../src/client/channel/components/ChannelStage";
 import { channelConnectionGraph, channelConnectionRows, connectionMemberNames, isFreshRemoteReceiveRow, screenRoute, voiceRouteLabel } from "../src/client/channel/components/channel-connection-data";
-import { connectionMetricSamples } from "../src/client/components/living/ConnectionDetails";
+import { ConnectionDetails, connectionMetricSamples } from "../src/client/components/living/ConnectionDetails";
 import { summarizeConnectionMetrics } from "../src/client/components/connection-details";
 import { channelConnectionPreview } from "../src/client/pages/ChannelConnectionsPreview";
 import { collectNativeConnectionMetrics, type NativeMetricSamples } from "../src/client/channel/native-connection-metrics";
 import { nativeConnectionMetricsSchema, type NativeConnectionMetrics } from "../src/client/channel/app-link";
 import { say, setCopy, type CopyKey } from "../src/client/ui/copy";
-import type { ChannelRoom } from "../src/client/channel/protocol";
-import type { ChannelController } from "../src/client/channel/types";
+import type { ChannelRoom, ChannelSnapshot } from "../src/client/channel/protocol";
+import type { ChannelConnectionSample, ChannelController } from "../src/client/channel/types";
 import { mountReactDOM } from "./fixtures/react-dom";
 import { screenAudience, screenDeliveryStatus } from "../src/client/channel/presentation";
+import { EMPTY_METRICS } from "../src/client/types";
 
 const t = (key: CopyKey) => key;
 type Mounted = Pick<ReturnType<typeof mountReactDOM>, "container" | "dispatch">;
@@ -1442,5 +1443,60 @@ describe("two-layer connection details", () => {
     const empty = await renderVoice("voice-single", true);
     expect(empty).toContain(say("connection.noSample"));
     expect(empty).not.toContain(say("connection.ref.rtt"));
+  });
+});
+
+describe("listen-together music stays its own category", () => {
+  const publication = (value: Partial<ChannelSnapshot["publications"][number]> & { id: string; kind: "voice" | "screen" }) =>
+    ({ audience: [], roomId: "room", userId: "host-user", sessionId: "host", paused: false, ...value }) as ChannelSnapshot["publications"][number];
+
+  it("marks the music share's rows as music and never as a picture", () => {
+    setCopy({ lang: "zh" });
+    const { state, sessionId, metrics, topology } = channelConnectionPreview("both");
+    // The room's music share rides the voice family with a music-native source.
+    state.publications.push(publication({ id: "music-host", kind: "voice",
+      source: { kind: "music", name: null, audioOnly: true, app: "music" } }));
+    const pair = state.pairs.find(value => value.id === "pair-host")!;
+    pair.incoming.push({ id: "music-host-receive", publicationId: "music-host", selected: true, inputFlowId: null });
+    const sample: ChannelConnectionSample = { pairId: "pair-host", flowId: "music-host-receive", publicationId: "music-host",
+      peerId: "host", direction: "receive", media: "audio", ownerSessionId: sessionId, sampleAgeMs: 25,
+      connectionId: `${sessionId}/pair-host`, selected: true,
+      metrics: { ...EMPTY_METRICS, rtpStatsId: "music-host", relayed: false, bitrateKbps: 48, audioBitrateKbps: 48,
+        rttMs: 24, jitterMs: 1.2, packetLossPercent: .2, audioCodec: "audio/opus", intervalPacketsReceived: 998, intervalPacketsLost: 2 } };
+    const rows = channelConnectionRows(state, sessionId, topology, [...metrics, sample], t);
+    const musicRow = rows.find(row => row.key.startsWith(`${sessionId}/music-host-receive`))!;
+    expect(musicRow).toMatchObject({ music: true, media: "audio", direction: "receive" });
+    // The picture rows stay pictures and never carry the music mark.
+    const videoRows = rows.filter(row => row.media === "video");
+    expect(videoRows.length).toBeGreaterThan(0);
+    expect(videoRows.every(row => !row.music)).toBe(true);
+    // The microphone voices stay voice rows beside the music.
+    const voiceRows = rows.filter(row => row.media === "audio" && !row.music);
+    expect(voiceRows.length).toBeGreaterThan(0);
+    // A legacy publisher's audio-only screen-kind source still reads as music.
+    const legacy = publication({ id: "music-legacy", kind: "voice",
+      source: { kind: "screen", name: null, audioOnly: true, app: "music" } });
+    state.publications.push(legacy);
+    pair.incoming.push({ id: "music-legacy-receive", publicationId: "music-legacy", selected: true, inputFlowId: null });
+    const legacyRows = channelConnectionRows(state, sessionId, topology,
+      [...metrics, sample, { ...sample, flowId: "music-legacy-receive", publicationId: "music-legacy" }], t);
+    expect(legacyRows.find(row => row.key.startsWith(`${sessionId}/music-legacy-receive`))?.music).toBe(true);
+  });
+
+  it("renders the music share under its own label, apart from picture and voice", () => {
+    setCopy({ lang: "zh" });
+    const rows = [
+      { key: "picture", connectionId: "c1", media: "video" as const, label: "pic", direction: "receive" as const, metrics: { ...EMPTY_METRICS, bitrateKbps: 64 } },
+      { key: "mic", connectionId: "c2", media: "audio" as const, label: "mic", direction: "receive" as const, metrics: { ...EMPTY_METRICS, bitrateKbps: 48 } },
+      { key: "music", connectionId: "c3", media: "audio" as const, music: true, label: "music", direction: "receive" as const, metrics: { ...EMPTY_METRICS, bitrateKbps: 48 } },
+    ];
+    const html = renderToStaticMarkup(createElement(ConnectionDetails, { rows }));
+    // Each category keeps its own summary group with its own label.
+    expect(html.match(/class="lr-media-detail lr-connection-summary"/g)).toHaveLength(3);
+    expect(html).toContain(say("stats.pictureReceive"));
+    expect(html).toContain(say("stats.voiceReceive"));
+    expect(html).toContain(say("stats.musicReceive"));
+    // The music label belongs to its one summary group (its aria-label and heading).
+    expect(html.split(say("stats.musicReceive")).length - 1).toBe(2);
   });
 });
