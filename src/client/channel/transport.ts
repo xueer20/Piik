@@ -75,6 +75,7 @@ export type ReplayCandidates = (sdp: string, phase: "pending" | "answered" | "fl
 
 export interface OutgoingMedia {
   kind: ChannelPublication["kind"];
+  audioOnly?: boolean;
   stream: MediaStream | null;
   /** Whose voice this is, and in which room: the same under every publication ID it is given. */
   voice?: string;
@@ -197,6 +198,7 @@ interface OutgoingBinding {
   id: string;
   readonly lifetime: AbortController;
   kind: ChannelPublication["kind"];
+  audioOnly?: boolean;
   voice?: string;
   /** Names the flow to its viewer. It holds no track. */
   readonly stream: MediaStream;
@@ -257,6 +259,10 @@ function sources(owner: OutgoingBinding): MediaStreamTrack[] {
   return [...new Set(owner.senders.map(binding => binding.source))];
 }
 
+function mainTrack(output: OutgoingBinding) {
+  return output.kind === "screen" && !output.audioOnly ? "video" : "audio";
+}
+
 /** The picture this flow sends now. */
 function sendingPicture(owner: OutgoingBinding): SenderBinding | undefined {
   return owner.senders.find(({ source, sender, transceiver }) => source.kind === "video" && sender.track && sectionSends(transceiver));
@@ -301,7 +307,7 @@ export class ChannelTransport {
   outgoingRateSenders(flowId: string) {
     const output = this.sending.get(flowId);
     if (this.closed || !output || output.failed || output.paused) return [];
-    const main = output.kind === "screen" ? "video" : "audio";
+    const main = mainTrack(output);
     if (!output.senders.some(({ source }) => source.kind === main && source.readyState === "live")) return [];
     // A sender sends, and has a rate, while it carries a track on a section that sends.
     return output.senders.filter(({ sender, transceiver }) => sender.track && sectionSends(transceiver))
@@ -406,7 +412,7 @@ export class ChannelTransport {
       if (!flowIds.has(flowId)) return [];
       const video = sendingPicture(binding);
       const audio = binding.senders.find(value => value.source.kind === "audio")?.sender.track;
-      const track = binding.kind === "screen" ? video?.sender.track : audio;
+      const track = mainTrack(binding) === "video" ? video?.sender.track : audio;
       if (!track) return [];
       // Picture counters belong to the producer while this sender uses its clock.
       if (video && track !== video.encoded?.track) {
@@ -414,7 +420,7 @@ export class ChannelTransport {
         debugTrackSample(senderCaptureTrack(track), { flowId, role: "sender-input", senderTrackId: track.id });
       }
       const readings = collectTrackConnectionMetrics(report, "send", binding.metrics ??= new Map(), {
-        kind: binding.kind === "screen" ? "video" : "audio", trackIdentifier: track.id,
+        kind: mainTrack(binding), trackIdentifier: track.id,
         audioTrackIdentifier: audio?.id ?? null,
       });
       // Pool projection substitutes the encoder's loopback row for picture quality.
@@ -832,7 +838,7 @@ export class ChannelTransport {
       for (const sender of previous.senders) this.removeSender(sender);
       this.sending.delete(id);
     }
-    for (const [id, { kind, stream, voice, profile, audioBitrate, codec, fixedVideoCodec, voiceBitrate, paused = false, pendingInput }] of streams) {
+    for (const [id, { kind, audioOnly, stream, voice, profile, audioBitrate, codec, fixedVideoCodec, voiceBitrate, paused = false, pendingInput }] of streams) {
       if (pendingInput) continue;
       let output = this.sending.get(id);
       // A relay follows the upstream lock even after negotiation. A live publisher
@@ -874,7 +880,7 @@ export class ChannelTransport {
         this.retryOffer();
       }
       if (!output) {
-        output = { id, kind, voice, lifetime: new AbortController(), stream: new MediaStream(), senders: [], paused };
+        output = { id, kind, audioOnly, voice, lifetime: new AbortController(), stream: new MediaStream(), senders: [], paused };
         this.sending.set(id, output);
       }
       output.codec = codec;
@@ -993,7 +999,7 @@ export class ChannelTransport {
   private rejectSenders(output: OutgoingBinding, rejected: SenderBinding[], attempted = sources(output)): void {
     output.rejectedTracks = [...attempted];
     const kept = output.senders.filter(binding => !rejected.includes(binding));
-    const main = output.kind === "screen" ? "video" : "audio";
+    const main = mainTrack(output);
     if (!kept.some(binding => binding.source.kind === main && binding.sender.track?.readyState === "live")) {
       this.retireOutput(output);
       return;

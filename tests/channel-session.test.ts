@@ -16455,6 +16455,32 @@ test("a new child cannot attach a retired picture while the previous description
   } finally { media.reset(); session.close(); }
 });
 
+test("a music relay forwards audio without a picture and retains its sender across title updates", async () => {
+  const fixture = await screenFixture();
+  const { media, session, state, changed } = fixture;
+  const audio = remoteTrack("audio"), stream = remoteStream("music", [audio]);
+  try {
+    const publication = state.publications[0];
+    if (publication.kind !== "screen") throw new Error("expected screen");
+    publication.source.audioOnly = true;
+    state.subscriptions = ["screen"];
+    state.pairs.push({ id: "downstream", peerId: "y", canReceiveVideoLayers: false, rooms: ["first"], incoming: [],
+      outgoing: [{ id: "music-copy", publicationId: "screen", selected: true, inputFlowId: "screen-flow" }] });
+    media.update("a", state);
+    const downstream = RoomPeerConnection.instances[1];
+    await receiveScreen(fixture, stream);
+    expect(downstream.senders.map(sender => sender.track)).toEqual([audio]);
+    const sender = downstream.senders[0];
+    for (let n = 0; n < 10; n++) {
+      state.publications[0] = { ...publication, title: n % 2 ? null : String(n) };
+      media.update("a", state);
+      expect(changed.mock.calls.at(-1)?.[0].get("screen")).toBe(stream);
+      expect(downstream.senders[0]).toBe(sender);
+      expect(sender.track).toBe(audio);
+    }
+  } finally { media.reset(); session.close(); }
+});
+
 test("a relay updates senders when audio joins and leaves the same remote screen stream", async () => {
   const fixture = await screenFixture();
   const { media, session, state, pc } = fixture;

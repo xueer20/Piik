@@ -126,14 +126,18 @@ export class SourceViewing {
 
   /** Voice members hear device-sound shares automatically; leaving voice or the share ending drops the auto-watch. */
   private reconcileAutoWatch(state: ChannelSnapshot): void {
-    const { sessionId } = this.session.view();
+    const { sessionId, localScreens } = this.session.view();
     const audible = new Set(state.voice.filter(v => v.sessionId === sessionId && !v.deafened).map(v => v.roomId));
     for (const publication of state.publications) {
       if (publication.kind !== "screen") continue;
-      const audio = publication.source.audioOnly === true && audible.has(publication.roomId);
+      const audio = publication.source.audioOnly === true && audible.has(publication.roomId)
+        && publication.sessionId !== sessionId && !localScreens.has(publication.id);
       if (audio && !this.watching.has(publication.id) && !this.autoWatched.has(publication.id)) {
         this.autoWatched.add(publication.id);
-        void this.watch(publication.id, publication.roomId).catch(() => {});
+        void this.watch(publication.id, publication.roomId).catch(error => {
+          // A failed opening retired its watch. Let the next snapshot try again.
+          if (canRetryRoomRequest(error) && !this.watching.has(publication.id)) this.autoWatched.delete(publication.id);
+        });
       } else if (!audio && this.autoWatched.has(publication.id)) {
         this.autoWatched.delete(publication.id);
         void this.unwatch(publication.id).catch(() => {});
@@ -142,7 +146,7 @@ export class SourceViewing {
     for (const id of [...this.autoWatched]) {
       if (!state.publications.some(p => p.id === id)) {
         this.autoWatched.delete(id);
-        void this.unwatch(id);
+        void this.unwatch(id).catch(() => {});
       }
     }
   }

@@ -5,6 +5,12 @@ export const SOUNDBOARD_AUDIO_BYTES = 1024 * 1024;
 /** Mirrors the Core's SOUNDBOARD_MAX_DURATION_MS; the decoded audio may round by a frame or two. */
 export const SOUNDBOARD_MAX_DURATION_MS = 10_000;
 const SOUNDBOARD_DURATION_TOLERANCE_MS = 50;
+// Load once off the channel startup path. Older deployments can still
+// serve every clip through soundboard_get if this chunk is unavailable.
+function loadPresets() {
+  return import("./soundboard-presets").catch(() => null);
+}
+
 const VOLUME_KEY = "piik.soundboard.volume";
 
 export interface SoundboardPlayEvent {
@@ -108,6 +114,7 @@ export class Soundboard {
   private listVersion = 0;
 
   reconcile(rooms: Set<string>): void {
+    if (rooms.size && !this.audible.size && this.state.volume) void loadPresets();
     this.audible = rooms;
     for (const [room, player] of this.players) if (!rooms.has(room)) player.stop();
   }
@@ -282,6 +289,14 @@ export class Soundboard {
     if (cached) return cached;
     const pending = this.fetching.get(key);
     if (pending) return pending;
+    if (id.startsWith("e3b4a60e-28d9-4430-a6cf-207f0605010")) {
+      const data = (await loadPresets())?.presets.get(id);
+      if (data?.startsWith("data:audio/") && data.includes(";base64,")) {
+        const bytes = decodeBase64(data.slice(data.indexOf(",") + 1));
+        this.cache(key, bytes);
+        return bytes;
+      }
+    }
     let bytes: Uint8Array | null = null;
     const request = this.port.request({ type: "soundboard_get", roomId, id }, event => {
       if (event.type !== "soundboard_audio" || event.id !== id) return;

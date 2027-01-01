@@ -854,7 +854,7 @@ export class ChannelMedia {
           live: tracks.filter(track => track.readyState === "live").length,
           ended: tracks.filter(track => track.readyState === "ended").length,
         });
-        debugEvent("channel", "flow-track-lost", { flowId: id, expectedKind: kind === "screen" ? "video" : "audio",
+        debugEvent("channel", "flow-track-lost", { flowId: id, expectedKind: kind === "screen" && !publication.source?.audioOnly ? "video" : "audio",
           video: counts(stream.getVideoTracks()), audio: counts(stream.getAudioTracks()) });
         input.failed = true;
         this.reportInput(peer, id, input);
@@ -1274,7 +1274,7 @@ export class ChannelMedia {
             }
             const tracks = input.stream.getTracks().filter(track => track.readyState !== "ended");
             if (tracks.length) relayMedia.set(flow.inputFlowId, tracks);
-            if (publication.kind === "screen") {
+            if (publication.kind === "screen" && !publication.source?.audioOnly) {
               const relay = priorFailure ? undefined : this.relayCodec(source, flow.inputFlowId, input, strict,
                 publication.paused, screenContentHint(profile?.degradationPreference, profile?.displaySource));
               if (relay?.codec) {
@@ -1298,7 +1298,7 @@ export class ChannelMedia {
           }
           break;
         }
-        outgoing.set(flow.id, { kind: publication.kind, stream: stream ?? null, pendingInput,
+        outgoing.set(flow.id, { kind: publication.kind, audioOnly: publication.kind === "screen" && publication.source?.audioOnly, stream: stream ?? null, pendingInput,
           voice: publication.kind === "voice" ? voiceKey(publication) : undefined,
           profile, fixedVideoCodec: flow.inputFlowId !== null,
           audioBitrate: local?.profile?.maxAudioBitrate, codec, paused: local?.paused ?? publication.paused,
@@ -1567,16 +1567,20 @@ export class ChannelMedia {
       const incoming = plan.incoming.filter(flow => flow.selected && publications.has(flow.publicationId));
       const outgoing = plan.outgoing.filter(flow => flow.selected && publications.has(flow.publicationId));
       if (senders) for (const flow of outgoing) if (!external(flow)) senders.delete(flow.id);
+      const mediaKind = (id: string) => {
+        const publication = publications.get(id)!;
+        return publication.kind === "screen" && !publication.source?.audioOnly ? "video" : "audio";
+      };
       const sample = (flowId: string, direction: "send" | "receive", metrics: ChannelMediaMetric["metrics"]): ChannelMediaMetric => {
         const flow = (direction === "send" ? outgoing : incoming).find(flow => flow.id === flowId)!;
         return { pairId: plan.id, peerId: plan.peerId, flowId, publicationId: flow.publicationId, direction,
-          media: publications.get(flow.publicationId)!.kind === "screen" ? "video" : "audio", metrics };
+          media: mediaKind(flow.publicationId), metrics };
       };
       return [
         ...incoming.flatMap(flow => {
           const input = peer.inputs.get(flow.id);
           if (!input) return [];
-          const kind = publications.get(flow.publicationId)!.kind === "screen" ? "video" : "audio";
+          const kind = mediaKind(flow.publicationId);
           // A report spanning a picture switch cannot describe either playback interval.
           if (kind === "video" && screensAtStart !== this.screenInputs) {
             const selected = (screens: typeof screensAtStart) => screens.get(flow.publicationId)

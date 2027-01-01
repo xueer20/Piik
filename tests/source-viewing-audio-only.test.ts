@@ -60,7 +60,7 @@ function harness(selfId: string | undefined) {
     patch: () => {},
     changed: () => {},
   } as unknown as SourceViewingPort;
-  return { viewing: new SourceViewing(session), requests };
+  return { viewing: new SourceViewing(session), requests, session };
 }
 
 test("a voice member hears an audio-only share without picking Watch", async () => {
@@ -111,4 +111,18 @@ test("auto-listening follows the exact room and session even without a published
   snapshot.voice[0].deafened = true;
   reconcile();
   expect(requests.map(r => r.enabled)).toEqual([true, false]);
+});
+test("auto-listening skips the publishing session and retries a rejected opening on a later snapshot", async () => {
+  const { viewing, requests, session } = harness("me");
+  const own = { ...screenPublication("own", "me", true), sessionId: "session" };
+  const snapshot = state([voicePublication("mic", "me"), own, screenPublication("other", "other", true)]);
+  const reconcile = () => (viewing as unknown as { reconcileAutoWatch(s: ChannelSnapshot): void }).reconcileAutoWatch(snapshot);
+  const request = session.request;
+  session.request = async () => { throw new Error("room_busy"); };
+  reconcile();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  session.request = request;
+  reconcile();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(requests).toEqual([{ type: "subscribe", publicationId: "other", enabled: true }]);
 });
