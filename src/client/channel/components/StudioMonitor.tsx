@@ -4,7 +4,7 @@ import type { ChannelController, ChannelMediaMetric } from "../types";
 import { collectNativeConnectionMetrics, type NativeMetricSamples } from "../native-connection-metrics";
 import { clearMix, degraded, listenStudio, mixLevels, repairVoice, studio } from "../studio";
 
-type Row = { id: string; name: string; kind: number; loss: number | null; delay: number | null; jitter: number | null; path: string };
+type Row = { direction: string; id: string; name: string; kind: number; loss: number | null; delay: number | null; jitter: number | null; path: string };
 const reports = new Map<string, Row[]>();
 const watchers = new Set<() => void>();
 function subscribe(fn: () => void) {
@@ -24,6 +24,8 @@ function Monitor({ channel, room }: { channel: ChannelController; room: string }
   current.current = channel;
   useEffect(() => {
     const abort = new AbortController();
+    let service: string | null | undefined;
+    let nextTopology = 0;
     const samples: NativeMetricSamples = new Map();
     const strikes = [0,0,0];
     const cold = new Map<string,number>();
@@ -35,9 +37,10 @@ function Monitor({ channel, room }: { channel: ChannelController; room: string }
       const [browser,native,topology] = await Promise.all([
         c.connectionMetrics(room, undefined, signal).catch(() => null),
         c.appConnected ? c.appConnectionMetrics(room, undefined, signal).catch(() => null) : null,
-        c.roomTopology(room, undefined, signal).catch(() => null),
+        Date.now() > nextTopology ? c.roomTopology(room, undefined, signal).catch(() => null) : null,
       ]);
       if (signal.aborted) return;
+      if (topology) { service = topology.transitSession; nextTopology = Date.now()+30000; }
       const state = current.current.state;
       const rows: Row[] = [];
       const bad = new Set<number>();
@@ -48,9 +51,9 @@ function Monitor({ channel, room }: { channel: ChannelController; room: string }
         if (!p || p.paused) continue;
         const kind = isMusicSource(p.source) ? 1 : p.kind === "screen" ? 2 : 0;
         const s = m.metrics;
-        const row = { id: m.flowId, kind, name: state?.users.find(u => u.id === p.userId)?.name ?? "成员",
+        const row = { id: m.flowId, direction:m.direction, kind, name: state?.users.find(u => u.id === p.userId)?.name ?? "成员",
           loss: s.packetLossPercent ?? s.audioPacketLossPercent, delay: s.rttMs, jitter: s.jitterMs ?? s.audioJitterMs,
-          path: s.relayed ? "TURN" : !topology ? "—" : topology.transitSession === m.peerId ? "SFU" : "P2P" };
+          path: s.relayed ? "TURN" : service === undefined ? "—" : service === m.peerId ? "SFU" : "P2P" };
         rows.push(row);
         if (m.direction === "send" && p.userId === c.self?.id && row.path === "P2P"
             && poorLink(row,studio().routes[kind] === "latency")) bad.add(kind);

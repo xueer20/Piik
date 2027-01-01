@@ -72,7 +72,7 @@ function microphoneConstraints(settings: VoiceInput): MediaStreamConstraints {
     ...(settings.deviceId ? { deviceId: { exact: settings.deviceId } } : {}) }, video: false };
 }
 
-function captureVoiceMicrophone(settings: VoiceInput, signal: AbortSignal): Promise<MediaStream> {
+export function captureVoiceMicrophone(settings: VoiceInput, signal: AbortSignal): Promise<MediaStream> {
   const requested = microphoneConstraints(settings);
   const complete = debugOperation("capture", "microphone", { requested });
   return acquireUserMedia(requested, signal).then(stream => {

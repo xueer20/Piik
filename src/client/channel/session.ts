@@ -181,7 +181,7 @@ export class ChannelSession {
     patch: patch => this.patch(patch),
   });
   private readonly connection: ChannelConnection = new ChannelConnection({
-    studioBuild: () => this.appLink.current?.build?.replace(/[^a-zA-Z0-9.+-]/g, "").slice(0,48) || "web-studio.1",
+    studioBuild: () => this.appLink.current?.build?.replace(/[^a-zA-Z0-9.+-]/g, "").slice(0,48) || ("web-" + (import.meta.env?.VITE_PIIK_VERSION ?? "development")).slice(0,48),
     view: () => this.view,
     closed: () => this.closed,
     media: () => this.media,

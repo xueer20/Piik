@@ -1,4 +1,6 @@
 import { memo, useEffect, useState, type ReactNode } from "react";
+import { isMusicSource } from "../protocol";
+import { repairVoice } from "../studio";
 import { AudioVolumeMenu } from "../../components/living/AudioVolumeMenu";
 import { PawnSvg, type PawnVoice } from "../../components/living/Pawn";
 import { participantColor } from "../../components/living/participant-color";
@@ -14,7 +16,7 @@ import "./channel-user.css";
 
 /** `unheard`: this viewer has paused listening to the person. */
 type PersonActivity = Partial<ParticipantActivity> & { voice?: PawnVoice; unheard?: boolean };
-export type VoicePlaybackControls = Pick<ChannelController, "voicePlaybackByUser" | "setVoiceVolume" | "setVoiceMuted">;
+export type VoicePlaybackControls = Pick<ChannelController, "voicePlaybackByUser" | "setVoiceVolume" | "setVoiceMuted"> & Partial<Pick<ChannelController,"state" | "repairMember">>;
 
 const fileBadges = {
   sending: { icon: "fileUp", label: "channel.roomParticipants.sendingFiles" },
@@ -130,10 +132,23 @@ export const ChannelUser = memo(function ChannelUser({ id, name, avatar, self, o
   useEffect(() => { if (!avatar) setPreview(false); }, [avatar]);
   const previewLabel = t("channel.user.viewAvatar", { name });
   const listen = self ? undefined : voicePlayback;
+  const [repair, setRepair] = useState(false);
+  const voices = listen?.state?.publications.filter(p => p.userId === id && p.kind === "voice"
+    && !isMusicSource(p.source) && listen.state?.subscriptions.includes(p.id)) ?? [];
   const { volume, muted } = listen?.voicePlaybackByUser.get(id) ?? { volume: 1, muted: false };
   const pawn = <PawnSvg centered color={participantColor(id)} identity={id} avatar={avatar} host={owner} voice={roomActivity?.voice} activity={roomActivity?.controlling ? "mouse" : undefined} />;
   const roles = joinItems(lang, [...channelOwner ? [t("channel.user.channelOwner")] : [], ...owner ? [t("channel.user.roomOwner")] : []]);
-  return <div className={`c3-user${online ? "" : " is-offline"}`} data-user-id={id}>
+  return <div className={`c3-user${online ? "" : " is-offline"}`} data-user-id={id} onContextMenu={event => {
+      if (!voices.length || !listen?.repairMember) return;
+      event.preventDefault();
+      setRepair(true);
+    }}>
+    {repair && voices.length > 0 && <button type="button" className="lr-btn is-compact" autoFocus
+      onBlur={() => setRepair(false)} onKeyDown={event => { if (event.key === "Escape") setRepair(false); }}
+      onClick={() => {
+        for (const voice of voices) { repairVoice(voice.id); listen?.repairMember?.(voice.id); }
+        setRepair(false);
+      }}>重新连接此用户</button>}
     <div className="c3-person">
       {onOpenMember ? <button className="c3-person-identity c3-member-trigger" type="button" aria-haspopup="dialog"
         onClick={event => onOpenMember(id, event.currentTarget)}>

@@ -2,6 +2,9 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { change, degraded, listenStudio, repairVoice, studio, type Route } from "../studio";
 import type { ChannelController } from "../types";
 import { isMusicSource } from "../protocol";
+import { Glyph } from "../../ui/icons";
+import { captureVoiceMicrophone } from "../voice-participation";
+import { createVoiceAudioContext, MicrophoneInput } from "../../media/microphone-input";
 import { playbackOutput } from "../../media/playback-output";
 import { poorLink, useReport } from "./StudioMonitor";
 import "./studio-panel.css";
@@ -28,6 +31,8 @@ function Devices({channel}: Pick<Props,"channel">) {
     const element = audio.current!;
     let url = "", disposed = false, stream: MediaStream | undefined, ctx: AudioContext | undefined;
     let timer = 0, frame = 0;
+    let input: MicrophoneInput | undefined;
+    const request = new AbortController();
     cancel.current = () => {
       disposed = true;
       clearTimeout(timer);
@@ -35,8 +40,12 @@ function Devices({channel}: Pick<Props,"channel">) {
       element.pause();
       element.removeAttribute("src");
       if (url) URL.revokeObjectURL(url);
-      stream?.getTracks().forEach(t => t.stop());
-      void ctx?.close();
+      request.abort();
+      input?.close();
+      if (!input) {
+        stream?.getTracks().forEach(t => t.stop());
+        void ctx?.close();
+      }
     };
     const done = (message:string) => {
       if (disposed) return;
@@ -58,29 +67,27 @@ function Devices({channel}: Pick<Props,"channel">) {
         return;
       }
       statusText("等待麦克风权限…");
-      const {deviceId,processing} = channel.voiceInput;
-      const process = processing !== "off";
-      stream = await navigator.mediaDevices.getUserMedia({audio:{deviceId:deviceId ? {exact:deviceId} : undefined,
-        autoGainControl:process,noiseSuppression:process,echoCancellation:process}});
+      const enhanced = channel.voiceInput.processing === "enhanced";
+      ctx = createVoiceAudioContext(enhanced);
+      await ctx.resume();
+      stream = await captureVoiceMicrophone(channel.voiceInput, request.signal);
       if (disposed) { stream.getTracks().forEach(t => t.stop()); return; }
+      input = new MicrophoneInput(stream, ctx, channel.voiceInput.volume, () => undefined, () => done("麦克风已断开"));
+      await input.configure(stream, enhanced);
+      if (disposed) return;
       statusText("本机录音 4 秒 · " + stream.getAudioTracks()[0].label);
-      ctx = new AudioContext();
-      const meter = ctx.createAnalyser();
-      ctx.createMediaStreamSource(stream).connect(meter);
-      const data = new Float32Array(meter.fftSize);
       const tick = () => {
-        meter.getFloatTimeDomainData(data);
-        setLevel(Math.min(1, Math.sqrt(data.reduce((n,x) => n+x*x,0)/data.length)*5));
+        setLevel(Math.min(1, (input?.level() ?? 0)*5));
         frame = requestAnimationFrame(tick);
       };
       tick();
       const chunks: Blob[] = [];
-      const recorder = new MediaRecorder(stream);
+      const recorder = new MediaRecorder(input.stream);
       recorder.ondataavailable = e => chunks.push(e.data);
       recorder.onerror = () => done("录音失败");
       recorder.onstop = () => {
         if (disposed) return;
-        stream?.getTracks().forEach(t => t.stop());
+        input?.close();
         cancelAnimationFrame(frame);
         statusText("正在回放 · 建议使用耳机");
         url = URL.createObjectURL(new Blob(chunks,{type:recorder.mimeType}));
@@ -111,6 +118,16 @@ export function StudioPanel({channel,roomId}:Props) {
   const clips = useSyncExternalStore(board.subscribe,board.getSnapshot);
   const rows = useReport(roomId);
   const [note,setNote] = useState("");
+  const [probe,setProbe] = useState("");
+  const measure = async () => {
+    setProbe("检测中…");
+    try {
+      const start = performance.now();
+      const response = await fetch("/healthz", { cache:"no-store", signal:AbortSignal.timeout(8000) });
+      if (!response.ok || (await response.text()).trim() !== "piik-channel") throw Error();
+      setProbe("频道 HTTP 往返 " + Math.round(performance.now()-start) + " ms");
+    } catch { setProbe("频道检测超时或不可用"); }
+  };
   useEffect(() => board.follow(roomId),[board,roomId]);
   const toggle = (key:keyof typeof s,label:string) => <label>{label}<input type="checkbox" checked={!!s[key]}
     onChange={e => change({[key]:e.target.checked})}/></label>;
@@ -130,7 +147,7 @@ export function StudioPanel({channel,roomId}:Props) {
     {Object.entries(buses).map(([bus,name]) => <div className="studio-bus" key={bus}>
       <button aria-label={name+"静音"} aria-pressed={s.muted.includes(bus)}
         onClick={() => change({muted:s.muted.includes(bus) ? s.muted.filter(x => x!==bus) : [...s.muted,bus]})}>
-        {s.muted.includes(bus) ? "静音" : "开"}</button>{range(bus as keyof typeof buses,name)}</div>)}
+        <Glyph name={s.muted.includes(bus) ? "speakerOff" : "speaker"} size={16}/></button>{range(bus as keyof typeof buses,name)}</div>)}
     <details><summary>语音避让与平衡</summary>
       {toggle("duckOthers","朋友说话时降低音乐")}{toggle("duckSelf","自己说话时降低音乐")}
       {toggle("duckEffects","同时降低音效")}{range("depth","降低幅度")}{range("hold","恢复等待",100,2500,100," ms")}
@@ -154,17 +171,22 @@ export function StudioPanel({channel,roomId}:Props) {
       {range("avatar","头像大小",18,64,2," px")}{toggle("notices","显示谁加入或退出")}
     </details>
     <details><summary>媒体线路与质量</summary>
-      <small>设置本房间发出的媒体。服务器策略优先，自动模式在连续高丢包时尝试中继。</small>
+      <small>设置本机发送偏好。服务器策略优先，自动模式在连续高丢包时尝试中继。</small>
       {categories.map((name,i) => <label key={name}>{name}
         <select value={s.routes[i]} onChange={e => {
           const values = [...s.routes];
           values[i] = e.target.value as Route;
           degraded.get(roomId)?.delete(i);
           change({ routes: values });
-          channel.syncStudio?.(roomId);
+          for (const v of state?.voice ?? []) if (v.sessionId === channel.sessionId) {
+            degraded.get(v.roomId)?.delete(i);
+            channel.syncStudio?.(v.roomId);
+          }
         }}>{Object.entries(routes).map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select>
         {degraded.get(roomId)?.has(i) && <small>请求中继</small>}</label>)}
-      {rows?.length ? rows.map((r,i) => <small key={r.id+i}>{r.name} · {categories[r.kind]} · {r.path} · {r.delay?.toFixed(0)??"—"} ms · 丢包 {r.loss?.toFixed(1)??"—"}%</small>) : <small>等待媒体统计…</small>}
+      <button disabled={probe==="检测中…"} onClick={() => void measure()}>检测频道连接</button>
+      <small role="status">{probe}</small>
+      {rows?.length ? rows.map((r,i) => <small key={r.id+i}>{r.name} · {categories[r.kind]}{r.direction==="send"?"发送":"接收"} · {r.path} · {r.delay?.toFixed(0)??"—"} ms · 丢包 {r.loss?.toFixed(1)??"—"}%</small>) : <small>等待媒体统计…</small>}
     </details>
     <details><summary>成员、版本与语音修复</summary>
       {members.map(v => {
