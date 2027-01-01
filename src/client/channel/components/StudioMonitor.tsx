@@ -12,7 +12,7 @@ function subscribe(fn: () => void) {
   return () => { watchers.delete(fn); };
 }
 export function useReport(roomId: string) {
-  return useSyncExternalStore(subscribe, () => reports.get(roomId));
+  return useSyncExternalStore(subscribe, () => reports.get(roomId), () => undefined);
 }
 
 export function poorLink(row: Pick<Row,"loss"|"delay"|"jitter">, latency = false) {
@@ -97,7 +97,7 @@ function Monitor({ channel, room }: { channel: ChannelController; room: string }
 export function StudioMonitor({ channel }: { channel: ChannelController }) {
   const current = useRef(channel);
   current.current = channel;
-  const prefs = useSyncExternalStore(listenStudio,studio);
+  const prefs = useSyncExternalStore(listenStudio,studio,studio);
   const [warning,setWarning] = useState(false);
   const rooms = channel.state?.voice.filter(v => v.sessionId === channel.sessionId).map(v => v.roomId) ?? [];
   const active = rooms.length > 0;

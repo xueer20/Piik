@@ -106,7 +106,7 @@ export function Signal({roomId}:{roomId:string}) {
 }
 
 export function StudioPanel({channel,roomId}:Props) {
-  const s = useSyncExternalStore(listenStudio,studio);
+  const s = useSyncExternalStore(listenStudio,studio,studio);
   const board = channel.soundboard;
   const clips = useSyncExternalStore(board.subscribe,board.getSnapshot);
   const rows = useReport(roomId);

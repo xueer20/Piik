@@ -1823,9 +1823,8 @@ impl RoomRuntime {
             use crate::wire::AudioRoute;
             use crate::host::TransitMode;
             let sender = publication.info.session_id;
-            let page = self.helpers.get(&sender).copied().unwrap_or(sender);
-            let owner = self.activity.get(&sender).and_then(|a| a.voice.as_ref())
-                .or_else(|| self.activity.get(&page).and_then(|a| a.voice.as_ref()));
+            let page = self.helpers.iter().find_map(|(&page, &app)| (app == sender).then_some(page)).unwrap_or(sender);
+            let owner = self.activity.get(&page).and_then(|a| a.voice.as_ref());
             let index = if publication.info.is_music_share() { 1 }
                 else if publication.info.kind == Kind::Screen { 2 } else { 0 };
             let preference = owner.and_then(|v| v.studio.as_ref()).map(|s| s.routes[index]);
@@ -6026,6 +6025,11 @@ mod tests {
         pairs: &[(u128, u128)],
         required: bool,
     ) -> RoomRuntime {
+        transit_studio(kinds, declined, pairs, required, None)
+    }
+
+    fn transit_studio(kinds: Option<crate::host::TransitPolicy>, declined: bool,
+        pairs: &[(u128,u128)], required: bool, studio: Option<crate::wire::VoiceStudio>) -> RoomRuntime {
         let id = Uuid::from_u128;
         let [source, service, viewer] = [1, 2, 9].map(id);
         let endpoints: BTreeMap<_, _> = [1, 2, 5, 6, 9]
@@ -6071,6 +6075,14 @@ mod tests {
             .unwrap();
         room.publish(member(source), source, id(11), Kind::Voice, None, None, None).unwrap();
         room.subscribe(member(viewer), viewer, id(10), true).unwrap();
+        if studio.is_some() {
+            room.command(member(source), source, Command::Voice {
+                room_id: "transit".into(), joined: true, muted: true, deafened: true, studio, settings_only: true,
+            }, &endpoints).unwrap();
+            let voice = room.activity[&source].voice.as_ref().unwrap();
+            assert!(!voice.muted && !voice.deafened);
+            assert_eq!(voice.studio.as_ref().unwrap().arrival, Some(id(77)));
+        }
         room.reconcile_with_pairs(&endpoints, 0, &confirmed_pairs(pairs));
         room
     }
@@ -6080,6 +6092,21 @@ mod tests {
             .filter(|flow| flow.publication_id == Uuid::from_u128(publication))
             .map(|flow| (flow.sender.as_u128(), flow.receiver.as_u128()))
             .collect()
+    }
+
+    #[test]
+    fn studio_routes_do_not_override_operator_or_cross_media() {
+        use crate::wire::{AudioRoute::*, VoiceStudio};
+        let prefs = VoiceStudio { build: "v3.3.0-voice.3".into(), routes: [Stable, Auto, Direct],
+            arrival: Some(Uuid::from_u128(77)), departure: None };
+        let pairs = [(1,9),(1,2),(2,9)];
+        let room = transit_studio(Some(ALL_KINDS), false, &pairs, false, Some(prefs.clone()));
+        assert_eq!(hops(&room, 10), [(1,9)].into());
+        assert_eq!(hops(&room, 11), [(1,2),(2,9)].into());
+        let room = transit_studio(Some(ALL_KINDS), true, &pairs, false, Some(prefs.clone()));
+        assert_eq!(hops(&room, 11), [(1,9)].into());
+        let room = transit_studio(Some(ALL_KINDS), false, &pairs, true, Some(prefs));
+        assert_eq!(hops(&room, 10), [(1,2),(2,9)].into());
     }
 
     #[test]

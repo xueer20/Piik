@@ -25,7 +25,7 @@ export function ChannelVoicePeople({ channel, directRoomId, editing }: {
   const readRemote = !activity?.deafened;
   const readLevels = useCallback(() => channel.voiceActivity(roomId, !readRemote), [channel.voiceActivity, roomId, readRemote]);
   const levels = useVoiceLevels(readLevels, !!activity && (!activity.muted || readRemote));
-  const prefs = useSyncExternalStore(listenStudio, studio);
+  const prefs = useSyncExternalStore(listenStudio, studio, studio);
   const prior = useRef<{room:string; names:Map<string,string>} | null>(null);
   const [notice,setNotice] = useState("");
   useEffect(() => {

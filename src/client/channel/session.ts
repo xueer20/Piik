@@ -1447,7 +1447,9 @@ export class ChannelSession {
   pendingVoiceReadmission = () => this.voice.pendingReadmission();
   voiceActivity = this.voice.activity;
   syncStudio = (roomId: string) => {
-    if (this.voice.joined(roomId)) this.connection.send({ type: "voice", roomId, joined: true, settingsOnly: true, muted: true, deafened: false });
+    const member = this.view.state?.voice.find(v => v.roomId === roomId && v.sessionId === this.view.sessionId);
+    if (member?.studio && this.voice.joined(roomId)) this.connection.send({ type: "voice", roomId, joined: true,
+      settingsOnly: true, muted: member.muted, deafened: member.deafened });
   };
   repairMember = (id: string) => this.media.repairMember(id);
   setInputVolume = this.voice.setInputVolume;
