@@ -142,6 +142,8 @@ export async function checkReleaseUpdate(
     packageTarget?: string;
   } = {},
 ): Promise<ReleaseUpdateNotice | null> {
+  // Voice builds are distributed separately from upstream Piik releases.
+  if (/^v?\d+\.\d+\.\d+-voice\.\d+$/.test(current.version)) return null;
   if (!normalizeVersion(current.version) && !normalizeReleaseRevision(current.revision)) return null;
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const sources = [

@@ -27,6 +27,13 @@ const packageAsset = (target: string, suffix = "") => {
 };
 
 describe("App release update notice", () => {
+  it("does not check either upstream feed for a Voice build", async () => {
+    const fetchImpl = vi.fn<typeof fetch>();
+    await expect(checkReleaseUpdate({ version: "v3.3.0-voice.2", revision: currentRevision }, { fetchImpl }))
+      .resolves.toBeNull();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it.each(headlineFixtures)("keeps the shared authored headline across release providers: $body", ({ body, headline }) => {
     expect(splitReleaseHeadline(body).headline).toEqual(headline);
     const expected = headline ?? undefined;
