@@ -1820,20 +1820,11 @@ impl RoomRuntime {
                 publication.retry_required(subscribers, &connected);
             }
             // Preferences belong to the sender. Respect mandatory service policy.
-            use crate::wire::AudioRoute;
             use crate::host::TransitMode;
             let sender = publication.info.session_id;
             let page = self.helpers.iter().find_map(|(&page, &app)| (app == sender).then_some(page)).unwrap_or(sender);
             let owner = self.activity.get(&page).and_then(|a| a.voice.as_ref());
-            let index = if publication.info.is_music_share() { 1 }
-                else if publication.info.kind == Kind::Screen { 2 } else { 0 };
-            let preference = owner.and_then(|v| v.studio.as_ref()).map(|s| s.routes[index]);
-            let mode = match (policy.media(publication.info.kind), preference) {
-                (TransitMode::Auto, Some(AudioRoute::Direct)) => TransitMode::Off,
-                (TransitMode::Auto, Some(AudioRoute::Relay)) => TransitMode::Required,
-                (TransitMode::Auto, Some(AudioRoute::Stable)) if service.is_some() => TransitMode::Required,
-                (mode, _) => mode,
-            };
+            let mode = policy.publication(&publication.info, owner, service);
             let mut screen_limits = limits.for_kind(mode)
                 .for_publication(&self.helpers, subscribers, &publication.info, endpoints);
             let scope = screen_limits.activity_scope;
@@ -6028,11 +6019,9 @@ mod tests {
         transit_studio(kinds, declined, pairs, required, None)
     }
 
-    fn transit_studio(kinds: Option<crate::host::TransitPolicy>, declined: bool,
-        pairs: &[(u128,u128)], required: bool, studio: Option<crate::wire::VoiceStudio>) -> RoomRuntime {
+    fn transit_endpoints() -> BTreeMap<Uuid, Endpoint> {
         let id = Uuid::from_u128;
-        let [source, service, viewer] = [1, 2, 9].map(id);
-        let endpoints: BTreeMap<_, _> = [1, 2, 5, 6, 9]
+        [1, 2, 5, 6, 9]
             .map(|value| {
                 let endpoint = Endpoint {
                     helper_session_id: None,
@@ -6044,7 +6033,14 @@ mod tests {
                 };
                 (id(value), endpoint)
             })
-            .into();
+            .into()
+    }
+
+    fn transit_studio(kinds: Option<crate::host::TransitPolicy>, declined: bool,
+        pairs: &[(u128,u128)], required: bool, studio: Option<crate::wire::VoiceStudio>) -> RoomRuntime {
+        let id = Uuid::from_u128;
+        let [source, service, viewer] = [1, 2, 9].map(id);
+        let endpoints = transit_endpoints();
         let member = |session: Uuid| endpoints[&session].member;
         let policy = RoomState::new(
             "transit".into(),
@@ -6092,6 +6088,49 @@ mod tests {
             .filter(|flow| flow.publication_id == Uuid::from_u128(publication))
             .map(|flow| (flow.sender.as_u128(), flow.receiver.as_u128()))
             .collect()
+    }
+
+    #[test]
+    fn microphone_dials_both_paths_without_crossing_transit_policy() {
+        use crate::wire::{AudioRoute::*, VoiceStudio};
+        use crate::host::{TransitPolicy, TransitMode};
+        let id = Uuid::from_u128;
+        let attempts = |route, policy: TransitPolicy, allowed: bool| {
+            let prefs = VoiceStudio { build: "v3.3.0-voice.5".into(), routes: [route, Auto, Direct],
+                arrival: Some(id(77)), departure: None };
+            let mut room = transit_studio(Some(policy), !allowed, &[], false, Some(prefs));
+            room.publications.remove(&id(10));
+            let snapshot = room.projection(&transit_endpoints(), id(1));
+            snapshot.requested_pairs(policy, allowed.then_some(id(2))).into_iter()
+                .filter_map(|((a,b), demand)| demand.waiting().then_some((a.as_u128(), b.as_u128())))
+                .collect::<BTreeSet<_>>()
+        };
+        for route in [Auto, Latency] {
+            assert_eq!(attempts(route, ALL_KINDS, true), [(1,9),(1,2),(2,9)].into());
+        }
+        for route in [Stable, Relay] {
+            assert_eq!(attempts(route, ALL_KINDS, true), [(1,2),(2,9)].into());
+        }
+        assert_eq!(attempts(Direct, ALL_KINDS, true), [(1,9)].into());
+        assert_eq!(attempts(Auto, ALL_KINDS, false), [(1,9)].into());
+        assert_eq!(attempts(Relay, TransitPolicy::uniform(TransitMode::Off), true), [(1,9)].into());
+        assert_eq!(attempts(Direct, TransitPolicy::uniform(TransitMode::Required), true), [(1,2),(2,9)].into());
+    }
+
+    #[test]
+    fn microphone_uses_the_first_complete_path_and_replaces_a_silent_direct_leg() {
+        let id = Uuid::from_u128;
+        let endpoints = transit_endpoints();
+        let full = [(1,9),(1,2),(2,9)];
+        let via = [(1,2),(2,9)];
+        let mut room = transit_room(Some(ALL_KINDS), false, &via);
+        assert_eq!(hops(&room, 11), via.into());
+        let mut direct = transit_room(Some(ALL_KINDS), false, &full);
+        assert_eq!(hops(&direct, 11), [(1,9)].into());
+        direct.reconcile_with_pairs(&endpoints, 3100, &confirmed_pairs(&full));
+        assert_eq!(hops(&direct, 11), via.into());
+        room.reconcile_with_pairs(&endpoints, 1, &confirmed_pairs(&full));
+        assert_eq!(room.flows().filter(|f| f.publication_id == id(11) && f.receiver == id(9) && f.selected).count(), 1);
     }
 
     #[test]

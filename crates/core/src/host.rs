@@ -247,6 +247,18 @@ impl TransitPolicy {
         }
     }
 
+    pub(crate) fn publication(self, p: &PublicationInfo, owner: Option<&VoiceInfo>, service: Option<Uuid>) -> TransitMode {
+        use crate::wire::AudioRoute;
+        let index = if p.is_music_share() { 1 } else if p.kind == Kind::Screen { 2 } else { 0 };
+        let preference = owner.and_then(|v| v.studio.as_ref()).map(|s| s.routes[index]);
+        match (self.media(p.kind), preference) {
+            (TransitMode::Auto, Some(AudioRoute::Direct)) => TransitMode::Off,
+            (TransitMode::Auto, Some(AudioRoute::Relay)) => TransitMode::Required,
+            (TransitMode::Auto, Some(AudioRoute::Stable)) if service.is_some() => TransitMode::Required,
+            (mode, _) => mode,
+        }
+    }
+
     pub(crate) fn required_payloads(self) -> Vec<String> {
         [("screen", self.screen), ("voice", self.voice), ("files", self.files)]
             .into_iter()
@@ -554,6 +566,8 @@ impl RoomProjection {
             .collect();
         let selected = self.selected_inputs();
         let helpers = self.local_helpers();
+        let owners: BTreeMap<_, _> = self.voice.iter().map(|v| (v.session_id, v)).collect();
+        let pages: BTreeMap<_, _> = helpers.iter().map(|(&page, &app)| (app, page)).collect();
         let mut pairs = BTreeMap::<_, PairDemand>::new();
         let mut request = |source: Uuid, receiver: Uuid, demand: PairDemand| {
             if source != receiver {
@@ -568,21 +582,38 @@ impl RoomProjection {
                 let Some(publication) = publishers.get(id) else {
                     continue;
                 };
-                if policy.media(publication.kind) == TransitMode::Required {
+                let sender = publication.session_id;
+                let page = pages.get(&sender).copied().unwrap_or(sender);
+                let mode = policy.publication(publication, owners.get(&page).copied(), service);
+                if mode == TransitMode::Required {
                     let receivers = BTreeSet::from([receiver]);
                     let scope = crate::routes::ActivityScope::new(&helpers, &receivers);
-                    policy.media(publication.kind).path(service).request(publication.session_id, receiver, scope,
+                    mode.path(service).request(publication.session_id, receiver, scope,
                         !selected.contains_key(&(*id, receiver)), &mut request);
                 } else {
                     let upstream_receiver = view.screen_helper(*id, publication.kind).unwrap_or(receiver);
                     let receivers = BTreeSet::from([receiver]);
                     let scope = crate::routes::ActivityScope::new(&helpers, &receivers);
                     let waiting = !selected.contains_key(&(*id, upstream_receiver));
-                    policy.media(publication.kind).path(service).request(publication.session_id, upstream_receiver, scope,
+                    mode.path(service).request(publication.session_id, upstream_receiver, scope,
                         waiting, &mut request);
+                    // Race the transport handshakes. The room still admits a single
+                    // selected input and never broadcasts a second microphone track.
+                    if mode == TransitMode::Auto && publication.kind == Kind::Voice
+                        && !publication.is_music_share() && service.is_some()
+                    {
+                        let unproved = selected.get(&(*id, upstream_receiver)).is_none_or(|f| f.proof.is_none());
+                        let mut candidate = |a, b, _: PairDemand| {
+                            request(a, b, if unproved { PairDemand::direct(true) }
+                                else { PairDemand::direct_recovery() });
+                        };
+                        candidate(sender, upstream_receiver, PairDemand::direct(true));
+                        TransitMode::Required.path(service).request(sender, upstream_receiver, scope,
+                            unproved, &mut candidate);
+                    }
                     if !waiting
                         && publication.kind == Kind::Screen
-                        && policy.media(publication.kind) == TransitMode::Auto
+                        && mode == TransitMode::Auto
                         && service.is_some_and(|server| server != publication.session_id
                             && Self::selected_path_has(&selected, publication, upstream_receiver, |f| f.sender == server))
                     {

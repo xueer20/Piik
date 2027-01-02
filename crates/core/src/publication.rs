@@ -692,6 +692,25 @@ impl Publication {
         // A first picture waits on its selected lease, even during another branch's repair.
         self.prepare_wake = if !voice && connected.contains(&self.plan.source) {
             self.prepare_delivery(now, down)
+        } else if voice && !self.info.is_music_share() && self.operation.is_none() {
+            // Bound a silent first direct copy only when both relay transports
+            // are already usable. A decoded or muted track needs no such timer.
+            let mut wake = None;
+            for (sender, child) in self.plan.preparing_edges() {
+                let Some(lease) = self.leases.get_mut(&child) else { continue };
+                if sender == self.plan.source && requested.contains(&child)
+                    && !helpers.contains_key(&child)
+                    && limits.fallback.is_some_and(|relay| relays.contains(&relay)
+                        && available.get(&sender).is_some_and(|peers| peers.contains(&relay))
+                        && available.get(&relay).is_some_and(|peers| peers.contains(&child)))
+                {
+                    let at = *lease.prepare_deadline.get_or_insert_with(|| now.saturating_add(3_000));
+                    wake = Some(wake.map_or(at, |old: u64| old.min(at)));
+                } else {
+                    lease.prepare_deadline = None;
+                }
+            }
+            wake
         } else {
             None
         };
