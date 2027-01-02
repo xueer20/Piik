@@ -64,7 +64,7 @@ export function VoiceExtras({ channel, roomId, compact = false }: RoomProps & { 
   const name = (value: string) => channel.state?.channel.rooms.find(r => r.id === value)?.name ?? t("studio.room");
   const clips = useSyncExternalStore(channel.soundboard.subscribe, channel.soundboard.getSnapshot, channel.soundboard.getSnapshot);
   const own = channel.state?.publications.find((p): p is MusicPublication =>
-    isMusicShare(p) && channel.ownedScreens.has(p.id));
+    isMusicShare(p) && (p.kind === "screen" ? channel.ownedScreens.has(p.id) : channel.musicPublisher.owns(p.id)));
   const modes: Panel[] = ["music", "soundboard", "sliders"];
   return <>
     <span className="studio-launch" data-compact={compact || undefined} ref={anchor}>
@@ -157,7 +157,7 @@ function MusicRoom({ channel, roomId, own, roomName }: RoomProps & {
   const source = own ? own.source?.app || t("music.system") : system ? device.title : selected?.label;
   const track = own ? own.title ?? null : selected?.playing ? musicNowPlaying(selected) : null;
   const remote = channel.state?.publications.filter((p): p is MusicPublication =>
-    isMusicShare(p) && p.roomId === roomId && !channel.ownedScreens.has(p.id)) ?? [];
+    isMusicShare(p) && p.roomId === roomId && !(p.kind === "screen" ? channel.ownedScreens.has(p.id) : channel.musicPublisher.owns(p.id))) ?? [];
   const act = () => {
     setError(false);
     if (own) void publisher.stop(own.id);

@@ -294,6 +294,7 @@ export class ChannelSession {
     closed: () => this.closed,
     connectApp: (signal, verified) => this.connectApp(signal, verified),
     forwarding: () => this.forwarding,
+    musicState: (id, failed) => this.musicPublisher.captureState(id, failed),
     screens: () => this.screens,
     stages: () => this.stages,
     voiceJoined: () => this.voice.joined(),
@@ -619,14 +620,15 @@ export class ChannelSession {
       // The music share rides the voice family, marked by its music-native source;
       // a legacy screen share keeps the same shape.
       const publication = this.view.state?.publications.find(value =>
-        (value.kind === "screen" || value.kind === "voice") && this.view.ownedScreens.has(value.id)
+        (value.kind === "screen" ? this.view.ownedScreens.has(value.id) : this.musicPublisher.owns(value.id))
           && isMusicSource(value.source) && !!value.source?.app);
       return publication
         ? { id: publication.id, app: publication.source?.app ?? null, name: publication.source?.name ?? null, title: publication.title ?? null }
         : undefined;
     },
     musicApps: signal => this.musicApps(signal),
-    setTitle: (publicationId, title) => this.screens.setTitle(publicationId, title),
+    setTitle: (publicationId, title) => this.musicPublisher.owns(publicationId)
+      ? this.musicPublisher.setTitle(publicationId, title) : this.screens.setTitle(publicationId, title),
   });
 
   private connect(): void {

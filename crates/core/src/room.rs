@@ -1310,12 +1310,18 @@ impl RoomRuntime {
         if previous_id == Some(id) || kind == Kind::Voice && previous_id.is_some() {
             return Err("invalid_screen_publication");
         }
+        if kind == Kind::Voice && source.is_some() && !music {
+            return Err("invalid_voice_source");
+        }
         let source = source.map(Self::screen_source).transpose()?;
         if kind == Kind::Voice && !music && !self.voice_joined(session) {
             return Err("voice_not_joined");
         }
         if let Some(publication) = self.publications.get_mut(&id) {
             if publication.info.session_id != session || publication.info.kind != kind {
+                return Err("publication_identity_conflict");
+            }
+            if kind == Kind::Voice && publication.info.is_music_share() != music {
                 return Err("publication_identity_conflict");
             }
             Self::update_description(publication, video_settings, source);
@@ -1431,7 +1437,7 @@ impl RoomRuntime {
         Ok(true)
     }
 
-    fn owned_screen(
+    fn owned_description(
         &mut self,
         session: Uuid,
         id: Uuid,
@@ -1455,7 +1461,10 @@ impl RoomRuntime {
         id: Uuid,
         limit: Option<u32>,
     ) -> Result<(), &'static str> {
-        let screen = self.owned_screen(session, id)?;
+        if self.publications.get(&id).is_some_and(|p| p.info.kind != Kind::Screen) {
+            return Err("invalid_screen_publication");
+        }
+        let screen = self.owned_description(session, id)?;
         if limit == Some(0) {
             return Err("invalid_relay_capacity");
         }
@@ -1468,8 +1477,8 @@ impl RoomRuntime {
         id: Uuid,
         title: Option<String>,
     ) -> Result<(), &'static str> {
-        let screen = self.owned_screen(session, id)?;
-        screen.title = title
+        let description = self.owned_description(session, id)?;
+        description.title = title
             .as_deref()
             .filter(|value| !value.trim().is_empty())
             .map(|value| crate::wire::title(value).ok_or("invalid_title"))
@@ -5540,6 +5549,11 @@ mod tests {
         // The share keeps its music-native name: a music source on a voice publication.
         assert!(publication.is_music_share());
         assert_eq!(publication.screen.as_ref().unwrap().source.kind, crate::wire::ScreenSourceKind::music());
+        assert_eq!(room.set_screen_direct_limit(id(3), id(11), Some(1)), Err("invalid_screen_publication"));
+        assert_eq!(room.publish(member, id(3), id(11), Kind::Voice, None, None, None), Err("publication_identity_conflict"));
+        assert_eq!(room.publish(member, id(3), id(12), Kind::Voice, None, Some(music()), None), Err("publication_identity_conflict"));
+        room.set_title(id(3), id(11), Some("New track".into())).unwrap();
+        assert_eq!(room.publication(id(11)).unwrap().screen.as_ref().unwrap().title.as_deref(), Some("New track"));
         // A voice member subscribes to both shares automatically, like any voice.
         let subscriptions = room.subscriptions(id(1));
         assert!(subscriptions.contains(&id(11)) && subscriptions.contains(&id(12)));

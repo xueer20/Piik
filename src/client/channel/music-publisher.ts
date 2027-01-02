@@ -1,8 +1,7 @@
 import type { NativeCaptureTarget } from "../native/wire";
-import { QUALITY_PROFILES } from "../media/quality";
 import type { ChannelApp } from "./app-link";
 
-type App = Pick<ChannelApp, "connected" | "prepareCapture" | "commitCapture" | "cancelCapture" | "stopCapture" | "hasCapture">;
+type App = Pick<ChannelApp, "connected" | "prepareMusic" | "ownsMusic" | "setCaptureTitle" | "commitCapture" | "cancelCapture" | "stopCapture" | "hasCapture">;
 type Port = {
   app(): App | undefined;
   joined(roomId: string): boolean;
@@ -25,6 +24,16 @@ export class MusicPublisher {
   private update(state: State) {
     this.state = state;
     this.listeners.forEach(notify => notify());
+  }
+  owns = (id: string) => this.port.app()?.ownsMusic?.(id) === true;
+  async setTitle(id: string, title: string | null) {
+    const app = this.port.app();
+    if (app?.connected && app.ownsMusic(id)) await app.setCaptureTitle(id, title?.trim() || null);
+  }
+  captureState(id: string, failed: boolean) {
+    if (this.current?.id === id && !this.owns(id)) this.current = undefined;
+    if (failed && this.state.phase === "idle") this.update({phase:"idle", failure:"音乐音源已断开，请重新选择"});
+    this.port.changed();
   }
   cancel = () => this.pending?.abort.abort();
   leave(room: string) {
@@ -60,11 +69,7 @@ export class MusicPublisher {
       void (committed ? app.stopCapture(id) : app.cancelCapture(id)).catch(() => {});
     };
     const operation = async () => {
-      const prepared = await app.prepareCapture(id, room, {
-        target, audio:true, showCaptureBorder:false, codecMode:"auto", encodingExecution:"auto",
-        // Required fields on the 3.3 capture wire. Native application/device audio skips video encoding.
-        profile:{...QUALITY_PROFILES["720p30"], maxAudioBitrate:128000},
-      }, signal);
+      const prepared = await app.prepareMusic(id, room, target, signal);
       check();
       this.update({phase:"commit"});
       check();

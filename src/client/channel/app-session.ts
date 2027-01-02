@@ -22,6 +22,7 @@ export interface AppSessionPort {
   /** The session's one entry for linking the App, which activation goes through like every other owner. */
   connectApp(signal: AbortSignal | undefined, verified?: AppHealth): Promise<ChannelApp>;
   forwarding(): Pick<ForwardingPlan, "apply" | "rememberApp" | "endpointsChanged">;
+  musicState?(id: string, failed: boolean): void;
   screens(): Pick<ScreenSharing, "appClosed" | "captureState" | "captureRebound" | "externalInputChanged" | "inputState" | "rememberControlOff">;
   stages(): Pick<RoomStages, "values">;
   /** Whether this page is in a voice room. */
@@ -187,6 +188,7 @@ export class AppSession {
           onPublicAddressChanged: () => {
             if (this.current === app) this.session.changed();
           },
+          onMusicState: (id, failed) => this.session.musicState?.(id, failed),
           onCaptureState: (id, error) => this.session.screens().captureState(app, id, error),
           onCaptureRebound: event => this.session.screens().captureRebound(app, event),
           onInputState: (id, state) => this.session.screens().inputState(app, id, state),

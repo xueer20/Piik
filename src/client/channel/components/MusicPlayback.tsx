@@ -11,7 +11,7 @@ export function MusicPlayback({channel}: {channel:ChannelController}) {
   if (!state) return null;
   const rooms = new Set(state.voice.filter(v=>v.sessionId===channel.sessionId && !v.deafened).map(v=>v.roomId));
   return <>{state.publications.map(p=>{
-    if (p.kind!=="voice" || !isMusicSource(p.source) || !rooms.has(p.roomId) || channel.ownedScreens.has(p.id)) return null;
+    if (p.kind!=="voice" || !isMusicSource(p.source) || !rooms.has(p.roomId) || channel.musicPublisher.owns(p.id)) return null;
     const stream = channel.streams.get(p.id);
     return stream && <MusicPlayer key={p.id} stream={stream} label={p.title || p.source?.app || "一起听"} compact/>;
   })}</>;

@@ -20,7 +20,7 @@ import { z } from "zod";
 import { discoverLocalApp, type AppCompatibilityIssue, type AppDiscovery, type AppDiscoveryOptions } from "../native/discovery";
 import { captureCodec, nativeCaptureTargetSchema, nativeMusicAppSchema, nativeVideoCodecSchema, remoteControlStateSchema, remoteStopShortcutSchema, type NativeCaptureTarget, type NativeMusicApp, type EncodingExecution, type RemoteStopShortcut } from "../native/wire";
 import { remoteShortcutKeySchema, type RemoteControlMode } from "../remote-control/protocol";
-import type { QualityProfile } from "../media/quality";
+import { QUALITY_PROFILES, type QualityProfile } from "../media/quality";
 import { activateNativePicker, androidAppIntent, hasAndroidPickerHandoff } from "../native/activation";
 import { NativeRoomHosting, noRestoreSpace } from "./hosting-api";
 import type { CaptureDevice } from "../media/capture-devices";
@@ -46,7 +46,7 @@ const healthSchema = identitySchema.extend({ token: z.string().min(1).max(256).r
   version: z.string().optional(), revision: z.string().optional(), packageTarget: z.string().optional(), pagePlayer: z.boolean().optional(),
   canManageSiteAddress: z.boolean().optional(), windowNavigation: z.boolean().optional(),
   externalScreenInputAvailable: z.boolean().optional(), backgroundVoiceShortcuts: z.boolean().optional(),
-  captureSystemPicker: z.boolean().optional() });
+  musicCapture: z.boolean().optional(), captureSystemPicker: z.boolean().optional() });
 /** An App this page found and checked: its identity, its version, its token and what it offers. */
 export type AppHealth = z.infer<typeof healthSchema> & { managementURL?: string };
 const measured = z.number().finite().nonnegative();
@@ -519,6 +519,7 @@ type ChannelAppHandlers = {
   onPublicAddressChanged?: () => void;
   onCaptureRebound?: (event: NativeCaptureRebound) => void;
   onClose: () => void;
+  onMusicState?: (publicationId: string, failed: boolean) => void;
   onCaptureState: (publicationId: string, error?: "capture_audio_failed" | "capture_failed") => void;
   onInputState?: (publicationId: string, state: ChannelRemoteControlState) => void;
   onCaptureControlsChanged?: (publicationId: string) => void;
@@ -529,7 +530,7 @@ type ChannelAppHandlers = {
 };
 
 /** One capture the App runs. A rebound keeps the entry under its new publication; a replacement makes another. */
-export interface AppCapture { readonly id: string; readonly kind: "capture" | "external" }
+export interface AppCapture { readonly id: string; readonly kind: "capture" | "external" | "music" }
 
 /** Hosting survives this link; captures selected through it belong to this page. */
 export class ChannelApp {
@@ -573,7 +574,7 @@ export class ChannelApp {
   private readonly captures = new Map<string, AppCapture>();
   private externalInputs = new Map<string, NativeExternalInput & { started: boolean }>();
   private audioStates = new Map<string, z.infer<typeof audioStateSchema>>();
-  private prepared = new Map<string, { kind: "capture"; requestId: string; committing?: boolean } | {
+  private prepared = new Map<string, { kind: "capture" | "music"; requestId: string; committing?: boolean } | {
     kind: "external"; requestId?: string; event?: Extract<NativeExternalInputState, { state: "prepared" | "live" }>;
   }>();
   private cancelling = new Map<string, Promise<void>>();
@@ -597,20 +598,24 @@ export class ChannelApp {
   readonly canManageSiteAddress: boolean;
   readonly externalScreenInputAvailable: boolean;
   /** The system chooses the screen or window, so the App lists its one picker and no source of its own. */
+  readonly musicCapture: boolean;
   readonly captureSystemPicker: boolean;
   readonly backgroundVoiceShortcuts?: BackgroundVoiceShortcuts;
 
   get connected(): boolean { return !this.lifetime.signal.aborted && this.authenticated && this.socket.readyState === WebSocket.OPEN; }
   get admittedEndpoint(): string | null { return this.connected ? this.endpoint : null; }
   get screens(): ReadonlySet<string> {
-    const ids = new Set(this.captures.keys());
+    const ids = new Set(this.appCaptures.keys());
     for (const [id, input] of this.externalInputs) if (input.started) ids.add(id);
     return ids;
   }
   hasCapture(publicationId: string): boolean { return this.captures.has(publicationId); }
   captureId(publicationId: string): string | undefined { return this.captures.get(publicationId)?.id; }
   /** The captures the App runs for this page, by publication. */
-  get appCaptures(): ReadonlyMap<string, AppCapture> { return this.captures; }
+  get appCaptures(): ReadonlyMap<string, AppCapture> {
+    return new Map([...this.captures].filter(([, item]) => item.kind !== "music"));
+  }
+  ownsMusic(id: string): boolean { return this.captures.get(id)?.kind === "music"; }
   externalInput(publicationId: string) { return this.externalInputs.get(publicationId); }
   get supportsStrictEncoding(): boolean { return this.strictEncoding; }
   get captureFormats(): readonly SenderVideoCodec[] | undefined { return this.captureCodecs; }
@@ -653,6 +658,7 @@ export class ChannelApp {
     this.pagePlayer = health.pagePlayer === true;
     this.canManageSiteAddress = health.canManageSiteAddress === true;
     this.externalScreenInputAvailable = health.externalScreenInputAvailable === true;
+    this.musicCapture = health.musicCapture === true;
     this.captureSystemPicker = health.captureSystemPicker === true;
     const voiceShortcutListeners = new Set<(action: VoiceToggleAction) => void>();
     if (health.backgroundVoiceShortcuts === true) this.backgroundVoiceShortcuts = {
@@ -803,7 +809,9 @@ export class ChannelApp {
         if (reply.type === "capture_audio_failed") {
           const { publicationId } = captureAudioFailureSchema.parse(reply);
           failure = "consumer";
-          if (this.captures.has(publicationId) || this.prepared.has(publicationId)) handlers.onCaptureState(publicationId, "capture_audio_failed");
+          if (this.ownsMusic(publicationId) || this.prepared.get(publicationId)?.kind === "music")
+            handlers.onMusicState?.(publicationId, true);
+          else if (this.captures.has(publicationId) || this.prepared.has(publicationId)) handlers.onCaptureState(publicationId, "capture_audio_failed");
           return;
         }
         if (reply.type === "capture_rebound") {
@@ -824,9 +832,11 @@ export class ChannelApp {
           const { publicationId, captureId, failed } = captureEndedSchema.parse(reply);
           failure = "consumer";
           if (this.captures.get(publicationId)?.id === captureId) {
+            const music = this.ownsMusic(publicationId);
             this.captures.delete(publicationId);
             this.audioStates.delete(publicationId);
-            handlers.onCaptureState(publicationId, failed ? "capture_failed" : undefined);
+            if (music) handlers.onMusicState?.(publicationId, !!failed);
+            else handlers.onCaptureState(publicationId, failed ? "capture_failed" : undefined);
           }
           return;
         }
@@ -1115,6 +1125,40 @@ export class ChannelApp {
     return () => signal?.removeEventListener("abort", cancel);
   }
 
+  async prepareMusic(publicationId: string, roomId: string, target: NativeCaptureTarget, signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (!this.connected) throw new Error("app_disconnected");
+    if (target.kind !== "application" && target.kind !== "device") throw new Error("invalid_music_source");
+    if (!this.musicCapture) {
+      // Voice.4 and earlier accept audio only via the legacy media adapter.
+      const lease = await this.prepareCapture(publicationId, roomId, {
+        target, audio: true, showCaptureBorder: false, codecMode: "auto", encodingExecution: "auto",
+        profile: { ...QUALITY_PROFILES["720p30"], maxAudioBitrate: 128000 },
+      }, signal);
+      const item = this.prepared.get(publicationId);
+      if (item?.kind !== "capture") throw new DOMException("Music cancelled", "AbortError");
+      item.kind = "music";
+      return lease;
+    }
+    const preparation = { kind: "music", requestId: crypto.randomUUID() } as const;
+    this.prepared.set(publicationId, preparation);
+    const unlisten = this.cancelPreparationOnAbort(publicationId, preparation.requestId, signal);
+    try {
+      const reply = await this.request({ type: "prepare_music", publicationId, roomId, target,
+        audioSettings: { bitrate: 128000, gain: 1 } }, preparation.requestId);
+      if (this.prepared.get(publicationId) !== preparation) throw new DOMException("Music cancelled", "AbortError");
+      const lease = z.object({ captureId: z.uuid(), sessionId: z.uuid() }).safeParse(reply);
+      if (!lease.success) {
+        await this.cancelCapture(publicationId, preparation.requestId).catch(() => {});
+        throw lease.error;
+      }
+      return lease.data;
+    } catch (error) {
+      if (this.prepared.get(publicationId) === preparation) this.prepared.delete(publicationId);
+      throw error;
+    } finally { unlisten(); }
+  }
+
   async prepareCapture(publicationId: string, roomId: string, {
     target, audio, showCaptureBorder, showCursor, excludeAudio, renderEndpointId, profile, codecMode, encodingExecution, gain = 1,
   }: NativeCaptureSelection & { profile: QualityProfile; codecMode: BrowserVideoCodecMode; encodingExecution: EncodingExecution; gain?: number }, signal?: AbortSignal): Promise<PreparedNativeCapture> {
@@ -1265,7 +1309,7 @@ export class ChannelApp {
   async commitCapture(publicationId: string, captureId: string, controlOff = false): Promise<AppCapture> {
     const prepared = this.prepared.get(publicationId);
     if (!prepared) throw new DOMException("Capture cancelled", "AbortError");
-    if (prepared.kind === "capture") prepared.committing = true;
+    if (prepared.kind !== "external") prepared.committing = true;
     await this.request({ type: "commit_prepared_capture", publicationId, captureId, ...(controlOff && { controlOff }) });
     if (this.prepared.get(publicationId) !== prepared) throw new DOMException("Capture cancelled", "AbortError");
     this.prepared.delete(publicationId);
@@ -1300,7 +1344,7 @@ export class ChannelApp {
     const external = prepared?.kind === "external";
     const pending = [...this.requests].filter(([id, { command }]) => preparationId ? id === preparationId
       : command.publicationId === publicationId && (external ? command.type === "prepare_external_input"
-        : command.type === "prepare_capture" || command.type === "capture_microphone"));
+        : command.type === "prepare_capture" || command.type === "prepare_music" || command.type === "capture_microphone"));
     if (!prepared && !pending.length) return this.cancelling.get(publicationId);
     const cancelling = this.connected
       ? this.request<void>({ type: external ? "cancel_external_input" : "cancel_capture", publicationId })
@@ -1338,7 +1382,7 @@ export class ChannelApp {
     }
 
     let stopped = publicationId;
-    if (capture?.kind === "capture") {
+    if (capture?.kind === "capture" || capture?.kind === "music") {
       await Promise.all([this.request({ type: "stop_selected_capture", captureId: capture.id }), cancelling?.catch(() => {})]);
       const current = [...this.captures].find(([, value]) => value === capture)?.[0];
       if (!current) return;
@@ -1368,7 +1412,7 @@ export class ChannelApp {
   }
 
   stopCaptures(retained?: { has(publicationId: string): boolean }): void {
-    for (const id of new Set([...this.screens, ...this.prepared.keys()])) {
+    for (const id of new Set([...this.screens, ...this.captures.keys(), ...this.prepared.keys()])) {
       if (!retained?.has(id)) void this.stopCapture(id).catch(() => {});
       else void this.cancelCapture(id).catch(() => {});
     }

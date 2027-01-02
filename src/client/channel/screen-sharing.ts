@@ -635,9 +635,8 @@ export class ScreenSharing {
    */
   private async screenOwnerCommand<C extends ChannelCommand>(publicationId: string, key: string, command: () => C,
     native: (app: ChannelApp, command: C) => Promise<void>): Promise<void> {
-    // The room's music share lives in the voice family, marked by its music-native source.
     const publication = this.session.view().state?.publications.find(value => value.id === publicationId
-      && (value.kind === "screen" || (value.kind === "voice" && isMusicSource(value.source))));
+      && value.kind === "screen");
     if (!publication) throw new Error("publication_unavailable");
     if (this.session.view().connection !== "connected") throw new Error("disconnected");
     const built = command();
@@ -649,7 +648,7 @@ export class ScreenSharing {
   }
   setPaused = async (publicationId: string, paused: boolean): Promise<void> => {
     const publication = this.session.view().state?.publications.find(value => value.id === publicationId
-      && (value.kind === "screen" || (value.kind === "voice" && isMusicSource(value.source))));
+      && value.kind === "screen");
     if (!publication) throw new Error("publication_unavailable");
     const stage = this.session.stages().get(publication.roomId), share = stage?.screens.get(publicationId);
     if (stage && share?.browser && publication.sessionId === this.session.view().sessionId) {
