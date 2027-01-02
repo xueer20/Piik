@@ -1,4 +1,4 @@
-import { mix, onMix } from "../studio";
+import { MusicPlayer } from "./MusicPlayback";
 import { useElementLayout } from "../../lib/use-element-size";
 import { hasPeerTransport } from "../../webrtc/availability";
 import { channelErrorPresentation } from "../../ui/error-presentation";
@@ -264,31 +264,6 @@ function useStageTiles(sources: readonly ChannelStageSource[]): { tiles: Channel
 function stagePictureRatio(tile: Element) {
   const video = tile.querySelector<HTMLVideoElement>('video[data-selected="true"]');
   return video?.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;
-}
-
-export function MusicPlayer({ stream, label }: { stream: MediaStream; label: string }) {
-  const ref = useRef<HTMLAudioElement>(null);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    element.srcObject = stream;
-    let local = 1;
-    let applied = -1;
-    const update = () => {
-      applied = Math.min(1, local * mix("music"));
-      element.volume = applied;
-    };
-    const volume = () => {
-      if (element.volume !== applied) { local = element.volume; update(); }
-    };
-    update();
-    const unsubscribe = onMix(update);
-    element.addEventListener("volumechange", volume);
-    // Keep native controls available if autoplay requires a user gesture.
-    void element.play().catch(() => {});
-    return () => { unsubscribe(); element.removeEventListener("volumechange", volume); element.srcObject = null; };
-  }, [stream]);
-  return <audio ref={ref} autoPlay controls aria-label={label} />;
 }
 
 function SourceOfferAction({ source, primary, disabled, onWatch }: {

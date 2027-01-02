@@ -9,7 +9,6 @@ import type { ChannelPublication } from "../protocol";
 import { isMusicSource } from "../protocol";
 import type { NativeMusicApp, NativeCaptureTarget } from "../../native/wire";
 import { musicNowPlaying } from "../listen-together";
-import { MusicPlayer } from "./ChannelStage";
 import "./voice-extras.css";
 import { Signal, StudioPanel } from "./StudioPanel";
 
@@ -66,11 +65,6 @@ export function VoiceExtras({ channel, roomId, compact = false }: RoomProps & { 
   const clips = useSyncExternalStore(channel.soundboard.subscribe, channel.soundboard.getSnapshot, channel.soundboard.getSnapshot);
   const own = channel.state?.publications.find((p): p is MusicPublication =>
     isMusicShare(p) && channel.ownedScreens.has(p.id));
-  // The voice family's music share plays from here, and stays mounted while the
-  // panel stands closed, so the room's music never stops with the popover.
-  const heard = current?.deafened ? [] : (channel.state?.publications.filter((p): p is MusicPublication =>
-    isMusicShare(p) && p.kind === "voice" && p.roomId === target && !channel.ownedScreens.has(p.id)
-    && channel.streams.has(p.id)) ?? []);
   const modes: Panel[] = ["music", "soundboard", "sliders"];
   return <>
     <span className="studio-launch" data-compact={compact || undefined} ref={anchor}>
@@ -97,11 +91,6 @@ export function VoiceExtras({ channel, roomId, compact = false }: RoomProps & { 
             }}/>;
         })}
     </span>
-    {heard.map(p => {
-      const stream = channel.streams.get(p.id);
-      return stream && <MusicPlayer key={p.id} stream={stream}
-        label={p.title || p.source?.app || t("music.system")}/>;
-    })}
     <TitledCard id={id} className="studio" anchor={anchor}
       placement={{ side: "above", align: "start", maxHeight: 610, minVisibleHeight: 208 }}
       onOpenChange={setOpen} label={name(target)}
@@ -132,7 +121,9 @@ function MusicRoom({ channel, roomId, own, roomName }: RoomProps & {
   const [apps, setApps] = useState<NativeMusicApp[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "offline" | "failed">("loading");
   const [choice, choose] = useState<string>();
-  const [busy, setBusy] = useState(false);
+  const publisher = channel.musicPublisher;
+  const publication = useSyncExternalStore(publisher.subscribe, publisher.snapshot, publisher.snapshot);
+  const busy = publication.phase !== "idle";
   const [error, setError] = useState(false);
   const read = channel.musicApps;
   useEffect(() => {
@@ -167,15 +158,10 @@ function MusicRoom({ channel, roomId, own, roomName }: RoomProps & {
   const track = own ? own.title ?? null : selected?.playing ? musicNowPlaying(selected) : null;
   const remote = channel.state?.publications.filter((p): p is MusicPublication =>
     isMusicShare(p) && p.roomId === roomId && !channel.ownedScreens.has(p.id)) ?? [];
-  const act = async () => {
-    setBusy(true); setError(false);
-    try {
-      if (own) await channel.stopScreen(own.id);
-      else if (target) await channel.startNativeScreen(roomId, { kind: "add", id: crypto.randomUUID() },
-        { target, audio: true, showCaptureBorder: false });
-      choose(undefined);
-    } catch { setError(true); }
-    finally { setBusy(false); }
+  const act = () => {
+    setError(false);
+    if (own) void publisher.stop(own.id);
+    else if (target) void publisher.start(roomId,target);
   };
   const pick = (a: NativeMusicApp) => <button key={key(a)} type="button" aria-pressed={a === selected}
     disabled={busy} onClick={() => { choose(key(a)); setError(false); }}>
@@ -212,7 +198,11 @@ function MusicRoom({ channel, roomId, own, roomName }: RoomProps & {
           </div>
         </details>
       </>}
-      {error && <small role="alert">{t("music.error.failed")}</small>}
+      {(error || publication.failure) && <small role="alert">{publication.failure || t("music.error.failed")}</small>}
+      {busy && <div className="studio-presets" role="status">
+        <span>{publication.phase === "prepare" ? "正在连接音源…" : publication.phase === "commit" ? "正在发布到房间…" : "正在停止…"}</span>
+        {publication.phase !== "stop" && <button type="button" onClick={publisher.cancel}>{t("common.cancel")}</button>}
+      </div>}
       <Btn className="studio-action" icon={own ? "stop" : "headphones"} tone={own ? "danger" : "primary"}
         cap={own ? "studio.end" : "studio.start"} title={own ? "studio.end" : "studio.start"}
         disabled={!own && !target} busy={busy} onClick={() => void act()}/>

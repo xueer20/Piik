@@ -3,6 +3,7 @@ import { liveAudioTrack } from "../media/viewer-playback";
 import { panelVideoRows, readRtcSample, rememberVideoQp, videoProgressProbe } from "../lib/debug-webrtc";
 import { observePicture, samePictureAttempt, watchPictureWithdrawal } from "./picture-proof";
 import type { PictureSignal } from "./protocol";
+import { studio } from "./studio";
 import { isMusicSource } from "./protocol";
 import { voiceKey } from "./room-recovery";
 import type { ControlAdmission, LaneData } from "./byte-delivery";
@@ -174,7 +175,8 @@ export class ChannelMedia {
         try {
           const buffered = receiver as RTCRtpReceiver & { jitterBufferTarget: number | null };
           // Native forwarding may reuse an audio MID from a screen for room voice.
-          const target = viewerScreen ? screenTarget : null;
+          const target = isMusicSource(publication.source) && receiver.track.kind === "audio"
+            ? studio().musicBuffer || null : viewerScreen ? screenTarget : null;
           if (buffered.jitterBufferTarget !== target) buffered.jitterBufferTarget = target;
           if (viewerScreen) status ??= "supported";
         } catch { if (viewerScreen) status = "failed"; }

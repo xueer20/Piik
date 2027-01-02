@@ -42,6 +42,7 @@ import { ChannelConnection, type JoinAttempt } from "./channel-connection";
 import { listedRoom, roomsById, withoutRoomPictures } from "./routing-snapshot";
 import type { BrowserVideoCodecMode } from "../webrtc/video-codec";
 import { Soundboard } from "./soundboard";
+import { MusicPublisher } from "./music-publisher";
 import { ListenTogether } from "./listen-together";
 import type { NativeMusicApp } from "../native/wire";
 
@@ -598,6 +599,14 @@ export class ChannelSession {
     const result = await this.request(command);
     if (result && "type" in result) receive?.(result);
   } });
+  refreshMusicBuffer = () => this.media.refreshScreenBufferTarget();
+  readonly musicPublisher = new MusicPublisher({
+    app: () => this.appLink.current ?? undefined,
+    joined: room => this.voice.joined(room),
+    lifetime: () => this.captureLifetime.signal,
+    published: id => !!this.view.state?.publications.some(p => p.id === id && isMusicSource(p.source)),
+    changed: () => this.patch({}),
+  });
   /** Running music applications from the linked App, fresh each call for now-playing updates. */
   musicApps = async (signal?: AbortSignal): Promise<NativeMusicApp[]> => {
     const app = this.appLink.current?.connected ? this.appLink.current : undefined;
@@ -1437,7 +1446,10 @@ export class ChannelSession {
   stopScreen = this.screens.stop;
 
   joinVoice = this.voice.join;
-  leaveVoice = this.voice.leave;
+  leaveVoice = (roomId: string) => {
+    this.musicPublisher.leave(roomId);
+    return this.voice.leave(roomId);
+  };
   setMuted = this.voice.setMuted;
   toggleVoiceShortcut = this.voice.toggleShortcut;
   setDeafened = this.voice.setDeafened;

@@ -316,7 +316,7 @@ export function useChannel(initialSession?: ChannelSession, onInvitationRefused?
     attachments: session.attachments, loadHistory: session.loadHistory, loadLatestHistory: session.loadLatestHistory, leaveHistory: session.leaveHistory,
     startScreen: session.startScreen, cameraPreviews: session.cameraPreviews,
     nativeSources: session.nativeSources, nativePreview: session.nativePreview, startNativeScreen: session.startNativeScreen,
-    musicApps: session.musicApps, soundboard: session.soundboard,
+    refreshMusicBuffer: session.refreshMusicBuffer, musicPublisher: session.musicPublisher, musicApps: session.musicApps, soundboard: session.soundboard,
     externalInput: session.externalInput, prepareExternalScreen: session.prepareExternalScreen, releaseExternalScreen: session.releaseExternalScreen,
     startExternalScreen: session.startExternalScreen, cancelExternalScreen: session.cancelExternalScreen,
     nativeCaptureRequest: session.nativeCaptureRequest,

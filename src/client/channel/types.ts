@@ -373,6 +373,8 @@ export interface ChannelActions {
   cameraPreviews: typeof loadCameraPreviews;
   nativeSources(signal?: AbortSignal): Promise<NativeCaptureSources>;
   /** Running music applications from the linked App, for Listen Together. */
+  refreshMusicBuffer(): void;
+  musicPublisher: import("./music-publisher").MusicPublisher;
   musicApps(signal?: AbortSignal): Promise<NativeMusicApp[]>;
   /** Member soundboard clips, upload/delete/play and local playback volume. */
   soundboard: Soundboard;

@@ -4,7 +4,7 @@ import { SPEAKING_LEVEL } from "../media/voice-gate";
 export type Route = VoiceStudio["routes"][number];
 export const defaults = {
   master: 100, voice: 100, music: 100, screen: 100, effects: 100, cues: 100,
-  duckOthers: false, duckSelf: false, duckEffects: false, depth: 65, hold: 800,
+  duckOthers: false, duckSelf: false, duckEffects: false, depth: 65, hold: 800, musicBuffer: 180,
   balance: false, limit: true, guard: false, idle: 35, active: 100, avatar: 32,
   notices: true, autoRepair: true, excluded: [] as string[], muted: [] as string[],
   routes: ["auto","stable","auto"] as Route[],

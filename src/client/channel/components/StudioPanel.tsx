@@ -185,6 +185,16 @@ export function StudioPanel({channel,roomId}:Props) {
           }
         }}>{Object.entries(routes).map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select>
         {degraded.get(roomId)?.has(i) && <small>请求中继</small>}</label>)}
+      <label>音乐接收缓冲<select value={s.musicBuffer} onChange={e=>{
+        change({musicBuffer:Number(e.target.value)});
+        channel.refreshMusicBuffer();
+      }}>
+        <option value={0}>浏览器自动</option>
+        <option value={100}>100 ms</option>
+        <option value={180}>180 ms</option>
+        <option value={300}>300 ms</option>
+      </select></label>
+      <small>仅对支持此设置的接收端生效。增大缓冲会增加音乐延迟。</small>
       <button disabled={probe==="检测中…"} onClick={() => void measure()}>检测频道连接</button>
       <small role="status">{probe}</small>
       {rows?.length ? rows.map((r,i) => <small key={r.id+i}>{r.name} · {categories[r.kind]}{r.direction==="send"?"发送":"接收"} · {r.path} · {r.delay?.toFixed(0)??"—"} ms · 丢包 {r.loss?.toFixed(1)??"—"}%</small>) : <small>等待媒体统计…</small>}

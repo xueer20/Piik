@@ -21,6 +21,7 @@ import { useSurfaceDocument } from "../ui/panel-window";
 import { composeDocumentTitle, usePageTitle } from "../ui/document-title";
 import { voiceOutput } from "../channel/use-voice-playback";
 import { StudioMonitor } from "../channel/components/StudioMonitor";
+import { MusicPlayback } from "../channel/components/MusicPlayback";
 import { ChannelAudio } from "../channel/components/ChannelMedia";
 import { useTheaterMode } from "../components/living/use-theater-mode";
 import { ChannelCallControls } from "../channel/components/ChannelVoiceRooms";
@@ -556,6 +557,7 @@ function RoomWorkspace({ channel, selected, onSelect, restoreRoom, incomingURL, 
         </div>
         </div>
         <StudioMonitor channel={channel}/>
+        <MusicPlayback channel={channel}/>
         {voice.playing.map(publication => <ChannelAudio userId={publication.userId} key={publication.sessionId} publicationId={publication.id} stream={streams.get(publication.id)!}
           onRendering={voice.reportRendering} onPlaybackObservation={channel.voicePlaybackObservation}
           {...voiceOutput(channel, publication)} voiceContext={voice.context}

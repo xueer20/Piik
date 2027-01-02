@@ -150,9 +150,23 @@ export class VoiceParticipation {
     const intent: VoiceIntent = { lifetime: new AbortController(), publicationId: null, muted: listenOnly, deafened: false };
     this.rooms.set(roomId, intent);
     try {
-      const microphone = !listenOnly ? await this.waitForMicrophone(intent) : undefined;
-      intent.lifetime.signal.throwIfAborted();
-      await this.session.request({ type: "voice", roomId, joined: true, muted: intent.muted, deafened: intent.deafened }, { signal: intent.lifetime.signal });
+      // Start capture inside the gesture. Only overlap admission with device startup when
+      // the browser has already granted microphone access. Never join ahead of a prompt.
+      const input = !listenOnly ? this.waitForMicrophone(intent) : undefined;
+      const admit = () => {
+        intent.lifetime.signal.throwIfAborted();
+        return this.session.request({ type: "voice", roomId, joined: true, muted: intent.muted, deafened: intent.deafened }, { signal: intent.lifetime.signal });
+      };
+      let microphone: MicrophoneInput | undefined;
+      const permission = input && typeof navigator !== "undefined" && navigator.permissions?.query
+        ? Promise.resolve().then(() => navigator.permissions.query({name:"microphone" as PermissionName}))
+          .then(result => result.state === "granted", () => false) : undefined;
+      if (input && permission && await Promise.race([permission, input.then(() => false)])) {
+        [microphone] = await Promise.all([input, admit()]);
+      } else {
+        microphone = await input;
+        await admit();
+      }
       intent.lifetime.signal.throwIfAborted();
       if (!intent.muted && microphone) {
         const capture = microphone.stream.clone();
