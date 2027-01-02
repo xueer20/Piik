@@ -49,7 +49,16 @@ export class MusicPublisher {
       if (!this.port.joined(room) || app !== this.port.app() || !app.connected) throw new Error("app_disconnected");
     };
     this.update({phase:"prepare"});
+    let committing = false;
     let committed = false;
+    let cleaned = false;
+    const cleanup = () => {
+      // A prepared lease cannot be cancelled while native commit is in flight.
+      // A late acknowledgement still owns its matching stop, even after a retry.
+      if (cleaned || committing) return;
+      cleaned = true;
+      void (committed ? app.stopCapture(id) : app.cancelCapture(id)).catch(() => {});
+    };
     const operation = async () => {
       const prepared = await app.prepareCapture(id, room, {
         target, audio:true, showCaptureBorder:false, codecMode:"auto", encodingExecution:"auto",
@@ -58,9 +67,16 @@ export class MusicPublisher {
       }, signal);
       check();
       this.update({phase:"commit"});
-      await app.commitCapture(id, prepared.captureId);
-      committed = true;
-      try { check(); } catch (e) { void app.stopCapture(id).catch(() => {}); throw e; }
+      check();
+      committing = true;
+      try {
+        await app.commitCapture(id, prepared.captureId);
+        committed = true;
+      } finally {
+        committing = false;
+        if (signal.aborted) cleanup();
+      }
+      check();
       this.port.changed();
       while (!this.port.published(id)) {
         check();
@@ -77,8 +93,7 @@ export class MusicPublisher {
     let failure: string | undefined;
     try { await Promise.race([operation(),cancelled]); }
     catch (err) {
-      if (committed) void app.stopCapture(id).catch(() => {});
-      else void app.cancelCapture(id).catch(() => {});
+      cleanup();
       if (!abort.signal.aborted) {
         const reason = err instanceof Error ? err.message : "";
         const step = this.snapshot().phase === "prepare" ? "音源采集" : "发布到房间";

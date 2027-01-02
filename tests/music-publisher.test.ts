@@ -56,3 +56,19 @@ it("distinguishes source errors from channel publication errors and allows a ret
   await music.start("living",target);
   expect(music.snapshot().failure).toBeUndefined();
 });
+
+it("stops a late successful commit exactly once without cancelling the busy lease", async () => {
+  const { music, app } = scenario();
+  let finish!: () => void;
+  app.commitCapture.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ id: "A", kind: "capture" });
+  }));
+  const started = music.start("living", target);
+  await vi.waitFor(() => expect(music.snapshot().phase).toBe("commit"));
+  music.cancel();
+  await started;
+  expect(app.cancelCapture).not.toHaveBeenCalled();
+  finish();
+  await vi.waitFor(() => expect(app.stopCapture).toHaveBeenCalledOnce());
+  expect(music.snapshot().phase).toBe("idle");
+});

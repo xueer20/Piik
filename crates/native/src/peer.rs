@@ -2757,7 +2757,9 @@ impl Driver {
                         .is_some_and(|p| p.session_id == self.session),
                     "publication_not_owned"
                 );
-                let pending = std::mem::take(&mut self.pending_audio_sources);
+                let (pending, remaining): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending_audio_sources)
+                    .into_iter().partition(|ready| ready.source.publication_id == publication_id);
+                self.pending_audio_sources = remaining;
                 if !pending.is_empty() {
                     self.commit_prepared_sources(pending).await;
                 }
@@ -2903,6 +2905,7 @@ impl Driver {
 
     #[cfg(feature = "capture")]
     async fn capture_audio_ended(&mut self, publication: Uuid, source: Uuid) {
+        self.pending_audio_sources.retain(|ready| ready.source.id != source);
         for capture in self
             .local_producers
             .values_mut()
@@ -2958,6 +2961,8 @@ impl Driver {
         let source = *state.borrow();
         audio.close().await;
         self.capture_audio.remove(&publication);
+        self.music_shares.retain(|_, (id, _)| *id != publication);
+        self.pending_audio_sources.retain(|ready| ready.source.publication_id != publication);
         // Joining settles a first/final source report already in flight.
         for source in source.into_iter().chain(*state.borrow()) {
             self.sources.remove(&source);
