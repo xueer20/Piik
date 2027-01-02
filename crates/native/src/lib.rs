@@ -20,6 +20,8 @@ mod process;
 #[cfg(all(feature = "capture", target_os = "linux"))]
 mod portal;
 pub mod proxy;
+#[cfg(target_os = "windows")]
+pub mod voice_tls;
 pub mod session;
 mod shutdown;
 

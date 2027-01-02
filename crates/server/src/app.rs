@@ -2243,10 +2243,39 @@ async fn verify_launcher_site(
         None => plain_probe_client_for_proxy(proxy).await?,
     };
     let direct_https = target.scheme() == "https" && proxy == crate::outbound::TargetProxy::Direct;
+    #[cfg(target_os = "windows")]
+    let alternate = if direct_https {
+        piik_native::voice_tls::for_host(target.host_str().unwrap_or_default(), target.port_or_known_default().unwrap_or(443))
+    } else { None };
+    #[cfg(target_os = "windows")]
+    let tried = alternate.is_some_and(|tls| tls.preferred());
+    #[cfg(target_os = "windows")]
+    if let Some(tls) = alternate.filter(|_| tried) {
+        if tls.health().await { return Ok(()); }
+    }
     let mut request = client.get(target);
     if external_open {
         request = request.timeout(EXTERNAL_OPEN_TIMEOUT);
     }
+    #[cfg(target_os = "windows")]
+    let response = if let Some(tls) = alternate.filter(|_| !tried) {
+        if let Some(o) = observation { o.mark(|m| &mut m.probe_send_ms); }
+        match tokio::time::timeout(Duration::from_secs(6), request.send()).await {
+            Ok(Ok(response)) => {
+                if let Some(o) = observation { o.mark(|m| &mut m.probe_headers_ms); }
+                response
+            }
+            Ok(Err(error)) => {
+                let retry = error.is_timeout() || piik_native::voice_tls::transient(&error);
+                let failure = probe_failure_for(error, direct_https);
+                if retry && tls.health().await { return Ok(()); }
+                return Err(failure);
+            }
+            Err(_) if tls.health().await => return Ok(()),
+            Err(_) => return Err(probe_unavailable("timeout")),
+        }
+    } else { send_probe(request, observation, direct_https).await? };
+    #[cfg(not(target_os = "windows"))]
     let response = send_probe(request, observation, direct_https).await?;
     let certificate = attempt.and_then(|attempt| attempt.take());
     if let Some(cert) = &certificate {

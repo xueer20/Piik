@@ -23,7 +23,10 @@ use tokio_tungstenite::{
 use tower_service::Service;
 
 pub(crate) type Transport = TokioIo<MaybeHttpsStream<TokioIo<TcpStream>>>;
-type Socket = WebSocketStream<MaybeTlsStream<Transport>>;
+pub(crate) trait SignalStream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin {}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin> SignalStream for T {}
+pub(crate) type SignalIo = Box<dyn SignalStream>;
+pub(crate) type Socket = WebSocketStream<MaybeTlsStream<SignalIo>>;
 
 /// Classify the URL host before DNS so names cannot accidentally bypass a proxy.
 pub fn is_loopback(url: &url::Url) -> bool {
@@ -112,7 +115,18 @@ impl Signaling {
         limits: WebSocketConfig,
         lookup: impl FnOnce() -> Matcher,
     ) -> Result<Socket> {
-        let stream = match self.proxy_for_attempt(lookup) {
+        let route = self.proxy_for_attempt(lookup);
+        #[cfg(target_os = "windows")]
+        let alternate = if route.is_none() && self.use_proxy && self.destination.scheme_str() == Some("https") {
+            crate::voice_tls::for_host(self.destination.host().unwrap_or_default(), self.destination.port_u16().unwrap_or(443))
+        } else { None };
+        #[cfg(target_os = "windows")]
+        let tried = alternate.is_some_and(|tls| tls.preferred());
+        #[cfg(target_os = "windows")]
+        if let Some(tls) = alternate.filter(|_| tried) {
+            if let Ok(socket) = tls.signal(request.clone(), limits).await { return Ok(socket); }
+        }
+        let stream = match route {
             Some(proxy) => {
                 connect_proxy(&proxy, &self.destination, &mut self.proxy_tls).await?
             }
@@ -125,11 +139,17 @@ impl Signaling {
                 TokioIo::new(MaybeHttpsStream::Http(tcp.call(self.destination.clone()).await?))
             }
         };
-        Ok(
-            client_async_tls_with_config(request, stream, Some(limits), self.connector.clone())
-                .await?
-                .0,
-        )
+        let io: SignalIo = Box::new(stream);
+        match client_async_tls_with_config(request.clone(), io, Some(limits), self.connector.clone()).await {
+            Ok((socket, _)) => Ok(socket),
+            Err(error) => {
+                #[cfg(target_os = "windows")]
+                if let Some(tls) = alternate.filter(|_| !tried && crate::voice_tls::transient(&error)) {
+                    return tls.signal(request, limits).await;
+                }
+                Err(error.into())
+            }
+        }
     }
 }
 
