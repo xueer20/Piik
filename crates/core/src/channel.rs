@@ -2615,7 +2615,14 @@ impl Channel {
         for publication in &projection.publications {
             if publications.insert(publication.id, publication).is_some()
                 || validate_video_settings(publication.kind, publication.video_settings).is_err()
-                || (publication.kind == Kind::Screen) != publication.screen.is_some()
+                // Music carries source metadata on a voice track. Only screens
+                // can have a picture predecessor or a direct viewer limit.
+                || match (publication.kind, &publication.screen) {
+                    (Kind::Screen, None) => true,
+                    (Kind::Voice, Some(info)) => !publication.is_music_share()
+                        || info.predecessor.is_some() || info.direct_limit.is_some(),
+                    _ => false,
+                }
                 || publication.room_id != id
                 || publication.audience.len() > sessions
                 || (publication.kind != Kind::Screen && !publication.audience.is_empty())

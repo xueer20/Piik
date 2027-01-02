@@ -164,7 +164,7 @@ export class VoiceParticipation {
       if (input && permission && await Promise.race([permission, input.then(() => false)])) {
         [microphone] = await Promise.all([input, admit()]);
       } else {
-        microphone = await input;
+        if (input) microphone = await input;
         await admit();
       }
       intent.lifetime.signal.throwIfAborted();
