@@ -1990,7 +1990,7 @@ fn projection_capture(result: oneshot::Sender<Result<CaptureLease, String>>) -> 
     PrepareCapture {
         publication_id: Uuid::new_v4(),
         room_id: "target".into(),
-        options: CaptureOptions {
+        options: CapturePlan::Picture(crate::capture::CaptureOptions {
             target: Target {
                 kind: crate::capture::TargetKind::Picker,
                 source_id: "1".into(),
@@ -2013,7 +2013,7 @@ fn projection_capture(result: oneshot::Sender<Result<CaptureLease, String>>) -> 
             exclude_audio: None,
             audio_process: Ok(None),
             render_endpoint_id: None,
-        },
+        }),
         replaces: None,
         result,
     }
@@ -2060,7 +2060,8 @@ async fn capture_prepare_waits_for_room_authority_before_platform_preparation() 
         let mut request = projection_capture(result);
         // Replacement ownership must reject before the invalid audio request.
         request.replaces = Some(Uuid::new_v4());
-        request.options.render_endpoint_id = Some(String::new());
+        let CapturePlan::Picture(options) = &mut request.options else { unreachable!() };
+        options.render_endpoint_id = Some(String::new());
         session.prepare_capture(request, &mut socket).await.unwrap();
         match response.try_recv() {
             Err(oneshot::error::TryRecvError::Empty) => {}

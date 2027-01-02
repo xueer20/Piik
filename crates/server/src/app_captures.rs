@@ -32,7 +32,7 @@ type Preparation = (
     String,
     Uuid,
     AbortHandle,
-    Result<(CaptureLease, VideoCodec)>,
+    Result<(CaptureLease, Option<VideoCodec>)>,
 );
 type CommitCompletion = (String, Uuid, AbortHandle, Result<SourceLease>);
 type StopCompletion = (String, Uuid, Uuid, Result<()>);
@@ -367,7 +367,7 @@ impl<'a> PageCaptures<'a> {
         id: &str,
         publication_id: Uuid,
         room_id: String,
-        options: CaptureOptions,
+        options: CapturePlan,
         audio_settings: SourceAudioSettings,
         picker: Option<&mpsc::Sender<ControlEvent>>,
         windows: Option<&page::Dispatcher>,
@@ -808,13 +808,14 @@ impl<'a> PageCaptures<'a> {
         &mut self,
         publication_id: Uuid,
         mut lease: CaptureLease,
-        codec: VideoCodec,
+        codec: Option<VideoCodec>,
     ) -> Result<Value> {
         let capture = self
             .publications
             .get_mut(&publication_id)
             .expect("a live capture request owns its slot");
-        let value = json!({"captureId":lease.id,"sessionId":lease.session_id,"codec":codec.wire_name()});
+        let mut value = json!({"captureId":lease.id,"sessionId":lease.session_id});
+        if let Some(codec) = codec { value["codec"] = json!(codec.wire_name()); }
         if let Some(audio) = lease.audio.take() {
             capture.audio = Some(PublicationAudio {
                 updates: audio.audio_state(),
@@ -1080,23 +1081,35 @@ pub(super) async fn prepare_capture(
     commands: &mpsc::Sender<HostCommand>,
     publication_id: Uuid,
     room_id: String,
-    options: CaptureOptions,
+    options: CapturePlan,
     replaces: Option<Uuid>,
     picker: Option<(&mpsc::Sender<ControlEvent>, &str)>,
     windows: Option<&page::Dispatcher>,
-) -> Result<(CaptureLease, VideoCodec)> {
-    options.settings.validate()?;
-    #[cfg(target_os = "windows")]
-    let mut options = options;
-    #[cfg(target_os = "windows")]
-    if options.audio {
-        let selected = options.exclude_audio.as_ref().or_else(||
-            matches!(options.target.kind, piik_native::capture::TargetKind::Window).then_some(&options.target));
-        if let (Some(target), Some(dispatch)) = (selected, windows) {
-            // Native owns retiring a previous unfiltered input before applying an explicit exclusion.
-            options.audio_process = page::audio_process(target, dispatch).await;
+) -> Result<(CaptureLease, Option<VideoCodec>)> {
+    let (options, legacy_music) = match options {
+        CapturePlan::Music(target) => (CapturePlan::Music(target), false),
+        CapturePlan::Picture(options) if matches!(options.target.kind,
+            piik_native::capture::TargetKind::Device | piik_native::capture::TargetKind::Application) => {
+            // Old pages signalled music via prepare_capture and expect a codec in the reply.
+            anyhow::ensure!(options.audio, "audio_unavailable");
+            (CapturePlan::Music(options.target), true)
         }
-    }
+        CapturePlan::Picture(options) => {
+            options.settings.validate()?;
+            #[cfg(target_os = "windows")]
+            let mut options = options;
+            #[cfg(target_os = "windows")]
+            if options.audio {
+                let selected = options.exclude_audio.as_ref().or_else(||
+                    matches!(options.target.kind, piik_native::capture::TargetKind::Window).then_some(&options.target));
+                if let (Some(target), Some(dispatch)) = (selected, windows) {
+                    options.audio_process = page::audio_process(target, dispatch).await;
+                }
+            }
+            (CapturePlan::Picture(options), false)
+        }
+    };
+    let music = matches!(&options, CapturePlan::Music(_));
     #[cfg(not(target_os = "windows"))]
     let _ = windows;
     let mut lease = session::request(commands.reserve().await, |result| {
@@ -1119,7 +1132,8 @@ pub(super) async fn prepare_capture(
             .await?;
     }
     lease.ready().await.map_err(capture_start_error)?;
-    let codec = lease.video_codec()?;
+    let codec = if legacy_music { Some(VideoCodec::Vp8) }
+        else if music { None } else { Some(lease.video_codec()?) };
     Ok((lease, codec))
 }
 

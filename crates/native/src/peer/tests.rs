@@ -20,7 +20,7 @@ async fn stale_capture_lease_precedes_invalid_audio_endpoint() -> Result<()> {
             binding_id: Uuid::new_v4(),
         },
         Some(Uuid::new_v4()),
-        CaptureOptions {
+        CapturePlan::Picture(crate::capture::CaptureOptions {
             target: Target {
                 kind: TargetKind::Display,
                 source_id: "display".into(),
@@ -43,7 +43,7 @@ async fn stale_capture_lease_precedes_invalid_audio_endpoint() -> Result<()> {
             render_endpoint_id: Some(String::new()),
             show_capture_border: false,
             show_cursor: None,
-        },
+        }),
     ).await;
     driver.bytes.close().await;
     driver.transport.close().await;

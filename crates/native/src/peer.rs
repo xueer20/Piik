@@ -1,7 +1,7 @@
 //! Native transport for authorized adjacent pairs. The domain supplies all leases.
 use crate::diagnostics::{PreparationOutcome, PreparationStop, RetirementReason};
 use crate::{
-    capture::CaptureOptions,
+    capture::CapturePlan,
     byte_delivery::Delivery,
     data::{self, DataLink, Lane},
     media::{
@@ -240,7 +240,7 @@ pub struct CaptureLease {
     pub scope: CaptureScope,
     pub binding: Option<watch::Receiver<Option<CaptureBinding>>>,
     ready: oneshot::Receiver<Result<()>>,
-    encoding: watch::Receiver<Option<(crate::capture::VideoCodec, crate::capture::VideoCodecMode, crate::capture::EncodingExecution)>>,
+    encoding: Option<watch::Receiver<Option<(crate::capture::VideoCodec, crate::capture::VideoCodecMode, crate::capture::EncodingExecution)>>>,
     required_audio: Option<oneshot::Receiver<Result<()>>>,
     pub audio: Option<CaptureAudio>,
     pub audio_error: Option<oneshot::Receiver<String>>,
@@ -467,7 +467,7 @@ impl LocalProducer {
 }
 impl CaptureLease {
     pub fn video_codec(&self) -> Result<crate::capture::VideoCodec> {
-        self.encoding.borrow().map(|(codec, _, _)| codec)
+        self.encoding.as_ref().context("audio-only capture")?.borrow().map(|(codec, _, _)| codec)
             .context("capture has no admitted video codec")
     }
     pub fn audio_state(&self) -> Option<watch::Receiver<SourceAudioState>> {
@@ -686,7 +686,7 @@ enum Input {
     PrepareCapture(
         CaptureScope,
         Option<Uuid>,
-        CaptureOptions,
+        CapturePlan,
         oneshot::Sender<Result<CaptureLease>>,
     ),
     #[cfg(feature = "capture")]
@@ -1663,7 +1663,7 @@ impl NativePeers {
         &self,
         scope: CaptureScope,
         replaces: Option<Uuid>,
-        options: CaptureOptions,
+        options: CapturePlan,
     ) -> Result<CaptureLease> {
         #[cfg(feature = "capture")]
         {
@@ -2500,30 +2500,31 @@ impl Driver {
         &mut self,
         scope: CaptureScope,
         replaces: Option<Uuid>,
-        options: CaptureOptions,
+        options: CapturePlan,
     ) -> Result<CaptureLease> {
         let publication = scope.publication_id;
         self.cancelled_audio().await;
         self.check_local_preparation(&scope, replaces)?;
-        let CaptureOptions {
-            target,
-            settings,
-            codec_mode: mode,
-            encoding_execution: execution,
-            audio,
-            exclude_audio,
-            audio_process,
-            render_endpoint_id,
-            show_capture_border,
-            show_cursor,
-        } = options;
-        anyhow::ensure!(
-            show_cursor.is_none() || crate::capture::capture_cursor_control(),
-            "capture_cursor_control_unavailable"
-        );
-        let audio = crate::capture::AudioScope::from_request(
-            &target, audio, exclude_audio, render_endpoint_id, audio_process,
-        )?;
+        let (target, audio, picture) = match options {
+            CapturePlan::Music(target) => {
+                anyhow::ensure!(matches!(target.kind, crate::capture::TargetKind::Device
+                    | crate::capture::TargetKind::Application), "invalid_music_source");
+                let audio = crate::capture::AudioScope::from_request(&target, true, None, None, Ok(None))?;
+                (target, audio, None)
+            }
+            CapturePlan::Picture(options) => {
+                let crate::capture::CaptureOptions {
+                    target, settings, codec_mode, encoding_execution, audio, exclude_audio,
+                    audio_process, render_endpoint_id, show_capture_border, show_cursor,
+                } = options;
+                anyhow::ensure!(show_cursor.is_none() || crate::capture::capture_cursor_control(),
+                    "capture_cursor_control_unavailable");
+                let scope = crate::capture::AudioScope::from_request(
+                    &target, audio, exclude_audio, render_endpoint_id, audio_process,
+                )?;
+                (target, scope, Some((settings, codec_mode, encoding_execution, show_capture_border, show_cursor)))
+            }
+        };
         if self
             .capture_audio
             .get(&publication)
@@ -2546,7 +2547,7 @@ impl Driver {
             Some(owner)
         };
         let mixer = self.capture_audio[&publication].1.control.clone();
-        if matches!(target.kind, crate::capture::TargetKind::Device | crate::capture::TargetKind::Application) {
+        let Some((settings, mode, execution, show_capture_border, show_cursor)) = picture else {
             anyhow::ensure!(
                 matches!(audio, crate::capture::AudioScope::Source(_)),
                 "audio_unavailable"
@@ -2562,10 +2563,6 @@ impl Driver {
             })?;
             let lease_id = Uuid::new_v4();
             self.music_shares.insert(lease_id, (publication, share_target));
-            // Music shares admit no encoder; publish the requested codec so the
-            // app layer can finish preparing the picture-free lease.
-            let (encoding_tx, encoding_rx) = watch::channel(None);
-            let _ = encoding_tx.send(Some((mode.initial(), mode, execution)));
             return Ok(CaptureLease {
                 stage_system_audio: true,
                 id: lease_id,
@@ -2573,7 +2570,7 @@ impl Driver {
                 scope,
                 binding: None,
                 ready,
-                encoding: encoding_rx,
+                encoding: None,
                 required_audio: None,
                 audio: audio_owner,
                 audio_error: warning,
@@ -2585,7 +2582,7 @@ impl Driver {
                 system_audio,
                 mixer,
             });
-        }
+        };
         #[cfg(target_os = "windows")]
         if let Some(video) = self
             .local_producers
@@ -2626,7 +2623,7 @@ impl Driver {
                 session_id: self.session,
                 scope,
                 ready,
-                encoding: capture.producer.control.encoding.subscribe(),
+                encoding: Some(capture.producer.control.encoding.subscribe()),
                 required_audio: None,
                 audio: audio_owner,
                 audio_error,
@@ -2673,7 +2670,7 @@ impl Driver {
             session_id: self.session,
             scope: scope.clone(),
             ready,
-            encoding: producer.control.encoding.subscribe(),
+            encoding: Some(producer.control.encoding.subscribe()),
             required_audio: audio_required.then_some(required_audio),
             audio: audio_owner,
             audio_error,

@@ -55,7 +55,7 @@ use futures_util::{
 use piik_core::host::NewRoom;
 use piik_core::PRODUCT_VERSION;
 use piik_native::{
-    capture::{CaptureOptions, EncodingExecution, Settings, Target, VideoCodecMode},
+    capture::{CaptureOptions, CapturePlan, EncodingExecution, Settings, Target, VideoCodecMode},
     diagnostics::LauncherOpenMilestones,
     input::{Desktop, Mode, SourceView},
     peer::{
@@ -1850,6 +1850,9 @@ async fn health(State(app): State<Arc<App>>, headers: HeaderMap) -> Json<Value> 
     if piik_native::peer::supports_external_input() {
         state["externalScreenInputAvailable"] = json!(true);
     }
+    if cfg!(all(feature = "capture", target_os = "windows")) {
+        state["musicCapture"] = json!(true);
+    }
     if piik_native::capture::system_picker() {
         state["captureSystemPicker"] = json!(true);
     }
@@ -2840,6 +2843,13 @@ enum Operation {
     CancelPreview {
         request_id: String,
     },
+    PrepareMusic {
+        publication_id: Uuid,
+        room_id: String,
+        target: Target,
+        #[serde(default)]
+        audio_settings: SourceAudioSettings,
+    },
     PrepareCapture {
         publication_id: Uuid,
         room_id: String,
@@ -3482,6 +3492,13 @@ async fn connection(
                         }
                         Ok(Value::Null)
                     }
+                    Operation::PrepareMusic { publication_id, room_id, target, audio_settings } => {
+                        match captures.prepare(&request.id, publication_id, room_id, CapturePlan::Music(target),
+                            audio_settings, None, None) {
+                            Ok(()) => continue,
+                            Err(error) => Err(error),
+                        }
+                    }
                     Operation::PrepareCapture { codec_mode: None, .. } => Err(anyhow!("capture_codec_unsupported")),
                     Operation::PrepareCapture {
                         publication_id,
@@ -3514,7 +3531,7 @@ async fn connection(
                             &request.id,
                             publication_id,
                             room_id,
-                            options,
+                            CapturePlan::Picture(options),
                             audio_settings,
                             picker,
                             app.page_player(),
@@ -4011,7 +4028,7 @@ mod lifecycle_tests {
         };
         assert_eq!(request.publication_id, publication);
         assert_eq!(request.room_id, "room");
-        let options = request.options;
+        let CapturePlan::Picture(options) = request.options else { panic!("expected picture") };
         assert_eq!(serde_json::to_value(&options.target).unwrap(), wire["target"]);
         assert!(options.audio);
         assert_eq!(options.audio_process, Ok(None), "catalog grouping never authorizes a process target");

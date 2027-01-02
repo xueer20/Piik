@@ -702,6 +702,12 @@ impl std::fmt::Display for EncoderConfigurationFailed {
     }
 }
 
+/// A music selection has no picture encoder, video profile or window picker.
+pub enum CapturePlan {
+    Music(Target),
+    Picture(CaptureOptions),
+}
+
 /// One decoded Native capture request. The driver resolves source audio after
 /// admitting the capture or its replacement.
 pub struct CaptureOptions {

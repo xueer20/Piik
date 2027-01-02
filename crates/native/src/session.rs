@@ -2,7 +2,7 @@
 //! Room policy and route decisions remain in the shared core.
 use crate::{
     backup::RoomSnapshot,
-    capture::CaptureOptions,
+    capture::CapturePlan,
     hosted_room::{storage_error, HostedRoom, RoomStorageInUse},
     peer::{
         CaptureInput, CaptureLease, CaptureLifetime, CaptureScope, InputAuthority, NativeConnectionMetrics,
@@ -681,7 +681,7 @@ pub struct UnavailableRoom {
 pub struct PrepareCapture {
     pub publication_id: Uuid,
     pub room_id: String,
-    pub options: CaptureOptions,
+    pub options: CapturePlan,
     pub replaces: Option<Uuid>,
     pub result: oneshot::Sender<Result<CaptureLease, String>>,
 }
@@ -2664,9 +2664,11 @@ impl Session {
         if request.result.is_closed() {
             return Ok(());
         }
-        if let Err(error) = request.options.encoding_execution.validate(request.options.codec_mode) {
-            let _ = request.result.send(Err(error.to_string()));
-            return Ok(());
+        if let CapturePlan::Picture(options) = &request.options {
+            if let Err(error) = options.encoding_execution.validate(options.codec_mode) {
+                let _ = request.result.send(Err(error.to_string()));
+                return Ok(());
+            }
         }
         if !cfg!(feature = "capture") {
             let _ = request.result.send(Err("capture_unavailable".into()));

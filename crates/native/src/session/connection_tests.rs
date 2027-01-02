@@ -514,7 +514,7 @@ async fn unsupported_software_execution_rejects_before_room_or_capture_effects()
                 PrepareCapture {
                     publication_id: Uuid::new_v4(),
                     room_id: "room".into(),
-                    options: CaptureOptions {
+                    options: CapturePlan::Picture(crate::capture::CaptureOptions {
                         target: Target {
                             kind: TargetKind::Picker,
                             source_id: "not-opened".into(),
@@ -537,7 +537,7 @@ async fn unsupported_software_execution_rejects_before_room_or_capture_effects()
                         exclude_audio: None,
                         audio_process: Ok(None),
                         render_endpoint_id: None,
-                    },
+                    }),
                     replaces: None,
                     result,
                 },
