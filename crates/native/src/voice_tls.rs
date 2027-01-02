@@ -28,6 +28,8 @@ pub fn transient(error: &(dyn std::error::Error + 'static)) -> bool {
     use std::io::{Error,ErrorKind::*};
     let mut next=Some(error);
     while let Some(e)=next {
+        // Some connector adapters preserve only the handshake EOF message.
+        if e.to_string() == "tls handshake eof" { return true; }
         if let Some(io)=e.downcast_ref::<Error>() {
             if matches!(io.kind(),UnexpectedEof|ConnectionReset|BrokenPipe|ConnectionAborted|TimedOut) {return true;}
             if let Some(inner)=io.get_ref() {next=Some(inner);continue;}

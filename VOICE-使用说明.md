@@ -1,4 +1,4 @@
-# Piik Voice 3.3.0-voice.5 测试版
+# Piik Voice 3.3.0-voice.6 测试版
 
 ## 先加入房间
 
@@ -34,7 +34,7 @@
 
 ## Windows 连接兼容
 
-保留 runtime/tls 目录。指定频道的 HTTPS 探测和原生 WebSocket 遇到连接中断时，客户端可尝试随包的 Node/OpenSSL，短期记住成功的备用连接。无需安装证书、修改 hosts 或开启本机代理。版本仍按现有 DNS 访问，当前仍经过 Cloudflare。浏览器页面及 WebView 中的页面连接使用浏览器自身网络栈。
+保留 runtime/tls 目录。指定频道的 HTTPS 探测和原生 WebSocket 遇到连接中断时，客户端可尝试随包的 Node/OpenSSL，成功后 5 分钟内优先尝试备用连接。备用握手只对短时网络中断有限重试，共用 7.5 秒时限。遇到证书错误、已收到 HTTP 响应或已开始传送频道数据时，备用进程不会重发。无需安装证书、修改 hosts 或开启本机代理。版本仍按现有 DNS 访问，当前仍经过 Cloudflare。浏览器页面及 WebView 中的页面连接使用浏览器自身网络栈。
 
 ## 游戏时
 

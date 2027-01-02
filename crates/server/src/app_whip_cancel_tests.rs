@@ -192,7 +192,9 @@ async fn native_and_external_cancellation_keep_the_other_preparation_owner() -> 
         selected["showCaptureBorder"] = json!(true);
         send!(selected);
         let HostCommand::PrepareCapture(native_b) = timeout(Duration::from_secs(3), requests.recv()).await?.unwrap() else { panic!("expected Native capture preparation") };
-        let options = &native_b.options;
+        let piik_native::capture::CapturePlan::Picture(options) = &native_b.options else {
+            panic!("expected a picture selection");
+        };
         assert_eq!(serde_json::to_value(&options.target)?, selected["target"]);
         assert_eq!(serde_json::to_value(options.settings)?, selected["settings"]);
         assert_eq!(options.codec_mode, VideoCodecMode::Vp8);

@@ -1829,7 +1829,6 @@ impl RoomRuntime {
                 publication.retry_required(subscribers, &connected);
             }
             // Preferences belong to the sender. Respect mandatory service policy.
-            use crate::host::TransitMode;
             let sender = publication.info.session_id;
             let page = self.helpers.iter().find_map(|(&page, &app)| (app == sender).then_some(page)).unwrap_or(sender);
             let owner = self.activity.get(&page).and_then(|a| a.voice.as_ref());
