@@ -33,7 +33,7 @@ export function ChannelVoicePeople({ channel, directRoomId, editing }: {
     const names = new Map<string,string>();
     for (const v of state.voice) if (v.roomId === roomId) {
       const id = state.sessions.find(s => s.id === v.sessionId)?.userId;
-      names.set(v.sessionId,state.users.find(u => u.id === id)?.name ?? "成员");
+      if (id) names.set(v.sessionId, memberName(id, state.users.find(u => u.id === id)?.name));
     }
     const before = prior.current;
     prior.current = { room:roomId, names };

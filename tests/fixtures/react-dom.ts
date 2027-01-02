@@ -7,7 +7,13 @@ export function mountReactDOM() {
   Object.assign(page, { dispatchEvent: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn() });
   const create = page.createElement.bind(page);
   const createNS = page.createElementNS.bind(page);
-  const element = { scrollIntoView() {}, focus() {}, addEventListener() {}, removeEventListener() {}, querySelector: () => null, querySelectorAll: () => [], getAnimations: () => [], closest: () => null, contains: () => false, blur() {}, showPopover() {}, hidePopover() {}, matches: () => false, style: { setProperty() {} } };
+  const element = { scrollIntoView() {}, focus() {}, addEventListener() {}, removeEventListener() {}, querySelector: () => null, querySelectorAll: () => [], getAnimations: () => [], closest: () => null, contains: () => false, blur() {}, showPopover() {}, hidePopover() {}, matches: () => false, get style() {
+    const values = new Map<string, string>();
+    return {
+      setProperty(name: string, value: string) { values.set(name, value); },
+      getPropertyValue(name: string) { return values.get(name) ?? ""; },
+    };
+  } };
   vi.spyOn(page, "createElement").mockImplementation(name => {
     const node = Object.assign(create(name), element, { addEventListener: vi.fn() });
     if (name === "select") Object.defineProperty(node, "options", {

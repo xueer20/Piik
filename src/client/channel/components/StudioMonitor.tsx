@@ -1,3 +1,4 @@
+import { memberName } from "../member-name";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { isMusicSource } from "../protocol";
 import type { ChannelController, ChannelMediaMetric } from "../types";
@@ -58,7 +59,7 @@ function Monitor({ channel, room }: { channel: ChannelController; room: string }
         if (!p || p.paused) continue;
         const kind = isMusicSource(p.source) ? 1 : p.kind === "screen" ? 2 : 0;
         const s = m.metrics;
-        const row = { id: m.flowId, direction:m.direction, kind, name: state?.users.find(u => u.id === p.userId)?.name || "访客 #" + p.userId.slice(0,4).toUpperCase(),
+        const row = { id: m.flowId, direction:m.direction, kind, name: memberName(p.userId, state?.users.find(u => u.id === p.userId)?.name),
           loss: s.packetLossPercent ?? s.audioPacketLossPercent, delay: s.rttMs, jitter: s.jitterMs ?? s.audioJitterMs,
           path: s.relayed ? "TURN" : service === undefined ? "—" : service === m.peerId ? "SFU" : "P2P" };
         rows.push(row);

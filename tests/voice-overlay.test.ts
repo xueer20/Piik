@@ -1,3 +1,4 @@
+import { change, defaults } from "../src/client/channel/studio";
 import { act, createElement, type ComponentProps } from "react";
 import { expect, it, vi } from "vitest";
 import { ChannelVoicePeople } from "../src/client/channel/components/ChannelVoicePeople";
@@ -44,9 +45,26 @@ it("keeps self and quiet participants in place while speaking changes within the
     await render();
     expect(target.getElementsByTagName("button")).toHaveLength(0);
     expect(target.getElementsByTagName("input")).toHaveLength(0);
+    await act(() => change({active:85, idle:25, avatar:42}));
+    const active = (rows()[0] as HTMLElement).style;
+    expect(active.getPropertyValue("--avatar")).toBe("42px");
+    expect(String(active.opacity)).toBe("0.85");
+    expect(String((rows()[1] as HTMLElement).style.opacity)).toBe("0.25");
+    const update = (next: typeof state) => {
+      props.channel = {...props.channel, state:next};
+      return render();
+    };
+    const joined = {...state, voice:state.voice.map(v => v.sessionId==="other-session" ? {...v, roomId} :
+      v.sessionId===sessionId ? {...v, muted:true} : v)};
+    await update(joined);
+    expect(target.textContent).toContain("Other 加入了语音");
+    expect(target.textContent).toContain("已闭麦");
+    await update(state);
+    expect(target.textContent).toContain("Other 退出了语音");
   } finally {
     levels.clear();
     await act(() => root.unmount());
+    change(defaults);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   }

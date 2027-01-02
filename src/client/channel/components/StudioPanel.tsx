@@ -1,3 +1,4 @@
+import { memberName } from "../member-name";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { change, degraded, listenStudio, repairVoice, studio, type Route } from "../studio";
 import type { ChannelController } from "../types";
@@ -195,7 +196,7 @@ export function StudioPanel({channel,roomId}:Props) {
         const uid = member.userId;
         const voice = state?.publications.find(p => p.roomId===roomId && p.sessionId===v.sessionId && p.kind==="voice" && !isMusicSource(p.source));
         return <div className="studio-member" key={v.sessionId}>
-          <strong>{state?.users.find(u => u.id===uid)?.name || "访客 #" + uid.slice(0,4).toUpperCase()}</strong>
+          <strong>{memberName(uid, state?.users.find(u => u.id===uid)?.name)}</strong>
           <small>{v.studio?.build || "版本未知"} · 协议 {member.major}.{member.minor}</small>
           {v!==self && <>{s.balance && <label>自动平衡<input type="checkbox" checked={!s.excluded.includes(uid)}
             onChange={e => change({excluded:e.target.checked?s.excluded.filter(x=>x!==uid):[...s.excluded,uid]})}/></label>}
